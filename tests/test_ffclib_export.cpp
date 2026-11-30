@@ -12,11 +12,13 @@
 // Scenes: a sliding ball, a box stack with restitution (with and without friction), and two spheres on the
 // ground tied by a perfect distance constraint and a compliant spring-damper.
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -337,34 +339,73 @@ void testDeterminism() {
           "determinism: two runs export identical arrays");
 }
 
+// Iterations of the solver in every step with contacts (-1: no contacts).
+struct IterationLog : integration::StepObserver {
+    std::vector<int> iterations;
+    bool contacts{false};
+    void beforeSolve(const physics::DynamicsAssembler& dyn) override { contacts = dyn.numContacts() > 0; }
+    void afterSolve(physics::DynamicsAssembler&, const VectorXr&, real_t, real_t, const solver::SolverBase& s, const std::optional<solver::StepResidual>&, real_t) override {
+        iterations.push_back(contacts ? s.lastIterations() : -1);
+    }
+};
+
 void testExporter() {
     const auto dir = tempDir("exporter");
+    const int steps = 20, maxExports = 4;
     config::Config cfg = baseConfig(config::SolverType::ProjectedJacobi);
-    cfg.ffclib_folder = dir.string();
-    cfg.ffclib_interval_steps = 3;
-    cfg.ffclib_first_step = 2;
-    cfg.ffclib_last_step = 8;
-    cfg.ffclib_steps = {3, 11};
-    cfg.output_filename_prefix = "ball";
-    physics::PhysicsEngine engine(cfg);
-    ballScene(engine);
-    for (int k = 0; k < 13; ++k) engine.step();
-    const std::vector<int> expected = {2, 3, 5, 8, 11};
-    for (int s : expected) {
-        char name[64];
-        std::snprintf(name, sizeof name, "ball_%06d.hdf5", s);
-        check(std::filesystem::exists(dir / name), std::string("exporter wrote ") + name);
+    cfg.output_filename_prefix = "boxes";
+
+    // The iterations of every step, from a run without export (the runs are deterministic).
+    IterationLog log;
+    {
+        physics::PhysicsEngine engine(cfg);
+        boxScene(engine);
+        engine.setStepObserver(&log);
+        for (int k = 0; k < steps; ++k) engine.step();
+        engine.setStepObserver(nullptr);
     }
-    int files = 0;
-    for (const auto& entry : std::filesystem::directory_iterator(dir)) files += entry.path().extension() == ".hdf5";
-    check(files == (int)expected.size(), "exporter wrote only the selected steps");
+
+    cfg.ffclib_folder = dir.string();
+    cfg.ffclib_max_exports = maxExports;
+    {
+        physics::PhysicsEngine engine(cfg);
+        boxScene(engine);
+        for (int k = 0; k < steps; ++k) engine.step();
+    }
+
+    // The kept files: maxExports of them, and no other step was harder than the easiest kept one.
+    std::vector<int> kept;
+    for (const auto& entry : std::filesystem::directory_iterator(dir))
+        if (entry.path().extension() == ".hdf5") kept.push_back(std::stoi(entry.path().stem().string().substr(std::string("boxes_").size())));
+    std::sort(kept.begin(), kept.end());
+    check((int)kept.size() == maxExports, "exporter keeps max_exports files (" + std::to_string(kept.size()) + ")");
+    int easiestKept = std::numeric_limits<int>::max(), hardestDropped = -1;
+    for (int k = 0; k < steps; ++k) {
+        if (std::find(kept.begin(), kept.end(), k) != kept.end())
+            easiestKept = std::min(easiestKept, log.iterations[(size_t)k]);
+        else
+            hardestDropped = std::max(hardestDropped, log.iterations[(size_t)k]);
+    }
+    check(hardestDropped <= easiestKept && hardestDropped < *std::max_element(log.iterations.begin(), log.iterations.end()),
+          "the kept steps are the hardest (dropped up to " + std::to_string(hardestDropped) + " iterations, kept from " + std::to_string(easiestKept) + ")");
+
+    // The manifest lists exactly the kept files, in step order.
     std::ifstream manifest(dir / "manifest.csv");
-    int lines = 0;
-    for (std::string line; std::getline(manifest, line);) ++lines;
-    check(lines == 1 + (int)expected.size(), "manifest has a header and one line per file");
-    const ffclib::Record r3 = ffclib::read((dir / "ball_000003.hdf5").string());
-    check(r3.info.title == "test step 3" && r3.info.description.find("h = 0.001 s") != std::string::npos && r3.solution && r3.guesses.size() == 1,
+    std::vector<int> listed;
+    std::string line;
+    std::getline(manifest, line);
+    while (std::getline(manifest, line)) listed.push_back(std::stoi(line.substr(std::string("boxes_").size(), 6)));
+    check(listed == kept && !std::filesystem::exists(dir / "manifest.csv.tmp"), "manifest lists the kept files in step order");
+
+    char name[64];
+    std::snprintf(name, sizeof name, "boxes_%06d.hdf5", kept.empty() ? 0 : kept.front());
+    const ffclib::Record rec = ffclib::read((dir / name).string());
+    check(rec.info.title == "test step " + std::to_string(kept.empty() ? 0 : kept.front()) && rec.info.description.find("h = 0.001 s") != std::string::npos && rec.solution &&
+              rec.guesses.size() == 1,
           "title, description, solution and guess of an exported step");
+    std::cout << "exporter: kept steps";
+    for (int k : kept) std::cout << ' ' << k << " (" << log.iterations[(size_t)k] << " it)";
+    std::cout << ", hardest dropped " << hardestDropped << " it\n";
 }
 
 }  // namespace
