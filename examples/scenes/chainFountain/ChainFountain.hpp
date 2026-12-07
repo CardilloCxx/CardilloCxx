@@ -1,12 +1,13 @@
 #pragma once
 
 #include "../SceneBase.hpp"
-#include <cardillo/misc/spline.hpp>
 #include <Eigen/Geometry>
-#include <cmath>
-#include <vector>
-#include <iostream>
 #include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <limits>
+#include <stdexcept>
+#include <vector>
 
 using namespace cardillo;
 
@@ -16,13 +17,15 @@ public:
     ChainFountainScene() = default;
     ~ChainFountainScene() = default;
 
-    Vector3r m_containerDims = Vector3r(0.04, 0.04, 0.025); 
+    Vector3r m_containerDims = Vector3r(0.04, 0.04, 0.025);
     real_t m_capRadius = 0.0015;
     real_t m_capLength = 0.0000001;
-    real_t m_distanceBetweenCaps = 0.0002;
-    real_t m_spacing = 2.0 * m_capRadius + m_distanceBetweenCaps;        
-    int m_numLayers = 10;         
-    real_t m_layerSpacing = m_capRadius * 3.0;
+    real_t m_distanceBetweenCaps = 0.0002;  // link length; also the clearance between neighbouring turns and layers
+    int m_numLayers = 10;
+    // Innermost radius of the coil. Neighbouring beads touch once a link bends by more than about 41 deg
+    // (bead radius 1.5 mm, link 0.2 mm); the bend per link is about pitch * curvature, and the largest
+    // curvature of the coil, sqrt(2) / m_coilInnerRadius, occurs where it climbs a layer on the inner turn.
+    real_t m_coilInnerRadius = 0.008;
     real_t m_dropHeight = 20.0;
     real_t m_settlingTime = 0.25;
 
@@ -39,46 +42,53 @@ public:
     real_t m_yeetStartTime = -1.0;
 
 private:
-    real_t findNextAlpha(const misc::CatmullRomSpline& spline, real_t startAlpha, const Vector3r& startP, real_t targetDist) {
-        real_t a = startAlpha;
-        const real_t step = 0.0005;
-        
-        while (a < 1.0) {
-            a += step;
-            bool clamped = false;
-            
-            if (a >= 1.0) {
-                a = 1.0;
-                clamped = true;
-            }
-            
-            Vector3r p = spline.sample(a).position;
-            real_t d = (p - startP).norm();
-            
-            if (d >= targetDist) {
-                real_t safePrevAlpha = std::max(static_cast<real_t>(0.0), a - step);
-                Vector3r prevP = spline.sample(safePrevAlpha).position;
-                real_t d1 = (prevP - startP).norm();
-                real_t f = (d > d1) ? (targetDist - d1) / (d - d1) : 0.0;
-                return (a - step) + f * step;
-            }
-            
-            if (clamped) {
-                break;
-            }
+    // Center line of the coiled chain, parametrized by the cumulative polar angle theta (counter-clockwise
+    // about the container axis): Archimedean spirals stacked in layers, inward on even and outward on odd
+    // layers, each connected to the next by a climb of one layer on its last (innermost or outermost) turn.
+    struct CoilPath {
+        struct Segment {
+            real_t theta0{0}, length{0};  // start angle and angle covered
+            real_t rho0{0}, rho1{0};      // radius at the start and the end (linear in theta)
+            real_t z0{0}, z1{0};          // height at the start and the end (smoothstep in theta)
+        };
+        std::vector<Segment> segments;
+
+        real_t thetaEnd() const { return segments.back().theta0 + segments.back().length; }
+
+        Vector3r operator()(real_t theta) const {
+            auto it = std::upper_bound(segments.begin(), segments.end(), theta, [](real_t t, const Segment& s) { return t < s.theta0; });
+            const Segment& s = (it == segments.begin()) ? *it : *std::prev(it);
+            const real_t u = std::clamp((theta - s.theta0) / s.length, (real_t)0, (real_t)1);
+            const real_t rho = s.rho0 + (s.rho1 - s.rho0) * u;
+            // Smoothstep: a climb leaves and enters the layers horizontally.
+            const real_t z = s.z0 + (s.z1 - s.z0) * u * u * (3 - 2 * u);
+            return Vector3r(rho * std::cos(theta), rho * std::sin(theta), z);
         }
-        return 1.1;
+    };
+
+    // Smallest theta > theta0 at which the path is at the distance dist from p, with p closer than dist to
+    // path(theta0) (the distance then grows along the path while dist is small against the curvature
+    // radius). Infinity if the path ends before.
+    static real_t nextTheta(const CoilPath& path, real_t theta0, const Vector3r& p, real_t dist, real_t maxRadius) {
+        const real_t dTheta = dist / maxRadius;  // arc length of a bracketing step <= dist
+        real_t lo = theta0, hi = theta0;
+        while ((path(hi) - p).norm() < dist) {
+            if (hi >= path.thetaEnd()) return std::numeric_limits<real_t>::infinity();
+            lo = hi;
+            hi = std::min(hi + dTheta, path.thetaEnd());
+        }
+        while (true) {
+            const real_t mid = (real_t)0.5 * (lo + hi);
+            if (mid <= lo || mid >= hi) return hi;
+            ((path(mid) - p).norm() < dist ? lo : hi) = mid;
+        }
     }
 
 public:
     void populate(cardillo::physics::PhysicsEngine& engine) override {
         using namespace cardillo;
-        using namespace cardillo::misc;
 
         engine.setGravity(Vector3r(0, 0, -9.81));
-
-        physics::CubeShape groundShape(Vector3r(10.0, 10.0, 0.1));
-        engine.addStaticBody(groundShape, physics::RigidState(Vector3r(0.0, 0.0, -0.1)));
 
         const real_t wallThickness = 0.005;
         const real_t halfThick = wallThickness * 0.5;
@@ -98,95 +108,69 @@ public:
         engine.addStaticBody(physics::CubeShape(Vector3r(cx, halfThick, cz)),
             physics::RigidState(center + Vector3r(0.0, cy + halfThick, 0.0)));
 
-        std::vector<Vector3r> splinePoints;
-        const real_t padding = m_capRadius;
-        const real_t usableX = cx - padding;
-        const real_t usableY = cy - padding;
-        const real_t rowSpacing = m_capRadius * 3.0;
+        // Coil of bead centers inside the container, resting on its floor (top face at m_dropHeight). Turns
+        // and layers are 2 r + clearance apart; the outermost turn keeps the clearance to the walls.
+        const real_t r = m_capRadius;
+        const real_t clearance = m_distanceBetweenCaps;
+        const real_t spacing = 2.0 * r + clearance;
+        const real_t outerLimit = std::min(cx, cy) - r - clearance;
+        const int numTurns = static_cast<int>(std::floor((outerLimit - m_coilInnerRadius) / spacing));
+        if (numTurns < 1) throw std::runtime_error("ChainFountainScene: the container is too small for m_coilInnerRadius");
+        const real_t rhoIn = m_coilInnerRadius;
+        const real_t rhoOut = rhoIn + numTurns * spacing;
+        // Arc length of a climb: the largest vertical curvature of the smoothstep, 6 spacing / climbLength^2,
+        // equals the curvature of the innermost turn.
+        const real_t climbLength = std::sqrt(6.0 * spacing * rhoIn);
+        constexpr real_t kPi = static_cast<real_t>(3.14159265358979323846);
 
-        int numRowsPerLayer = std::max(1, static_cast<int>(std::floor(2.0 * usableY / rowSpacing)) + 1);
-        real_t actualRowSpacing = (2.0 * usableY) / std::max(1, numRowsPerLayer - 1);
-
-        real_t currZ = m_dropHeight + padding;
-        real_t currY = -usableY;
-        real_t currX = -usableX;
-        
-        bool sweepXPositive = true;
-        bool sweepYPositive = true;
-
+        CoilPath path;
+        real_t theta = 0.0;
+        real_t z = m_dropHeight + r;
         for (int layer = 0; layer < m_numLayers; ++layer) {
-            for (int row = 0; row < numRowsPerLayer; ++row) {
-                
-                real_t startX = sweepXPositive ? -usableX : usableX;
-                real_t endX = sweepXPositive ? usableX : -usableX;
-                for (int s = 0; s <= 10; ++s) {
-                    real_t t = static_cast<real_t>(s) / 10.0;
-                    splinePoints.push_back(Vector3r(startX + t * (endX - startX), currY, currZ));
-                }
-                currX = endX;
-                sweepXPositive = !sweepXPositive;
-                
-                if (row < numRowsPerLayer - 1) {
-                    real_t nextY = currY + (sweepYPositive ? actualRowSpacing : -actualRowSpacing);
-                    for (int s = 1; s <= 5; ++s) {
-                        real_t t = static_cast<real_t>(s) / 5.0;
-                        splinePoints.push_back(Vector3r(currX, currY + t * (nextY - currY), currZ));
-                    }
-                    currY = nextY;
-                }
-            }
-            
-            if (layer < m_numLayers - 1) {
-                real_t nextZ = currZ + m_layerSpacing;
-                for (int s = 1; s <= 5; ++s) {
-                    real_t t = static_cast<real_t>(s) / 5.0;
-                    splinePoints.push_back(Vector3r(currX, currY, currZ + t * (nextZ - currZ)));
-                }
-                currZ = nextZ;
-                sweepYPositive = !sweepYPositive;
+            const bool inward = (layer % 2 == 0);
+            const real_t rhoStart = inward ? rhoOut : rhoIn;
+            const real_t rhoEnd = inward ? rhoIn : rhoOut;
+            path.segments.push_back({theta, 2.0 * kPi * numTurns, rhoStart, rhoEnd, z, z});
+            theta += path.segments.back().length;
+            if (layer + 1 < m_numLayers) {
+                path.segments.push_back({theta, climbLength / rhoEnd, rhoEnd, rhoEnd, z, z + spacing});
+                theta += path.segments.back().length;
+                z += spacing;
             }
         }
-
-        CatmullRomSpline chainSpline(splinePoints, false);
 
         physics::SphereShape sphereShape(m_capRadius);
-        
-        physics::RigidProps capProps = physics::RigidProps::withDensity(8000.0);
-        capProps.restitution_normal = 0.1;
-        capProps.restitution_tangential = 0.05;
-        real_t currentAlpha = 0.0;
-        
-        while (currentAlpha <= 1.0) {
-            Vector3r cap1Pos = chainSpline.sample(currentAlpha).position;
-            
-            real_t nextAlpha = findNextAlpha(chainSpline, currentAlpha, cap1Pos, m_capLength);
-            if (nextAlpha > 1.0) break;
-            Vector3r cap2Pos = chainSpline.sample(nextAlpha).position;
 
-            Vector3r center = (cap1Pos + cap2Pos) * 0.5;
-            
-            Vector3r dir = (cap2Pos - cap1Pos).normalized();
-            Quaternion4r rot = Eigen::Quaternion<real_t>::FromTwoVectors(Vector3r::UnitZ(), dir);
-            
-            auto capEntity = engine.addRigidBody(sphereShape, physics::RigidState(center, rot), capProps);
-            m_chainEntities.push_back(capEntity);
-            
-            currentAlpha = findNextAlpha(chainSpline, nextAlpha, cap2Pos, m_spacing);
+        physics::RigidProps capProps = physics::RigidProps::withDensity(8000.0);
+
+        // All bead centers lie on the path. Bead i+1 sits at the distance link + halfLength from the top
+        // attachment point of bead i, with its axis pointing from that point to its center, so every link
+        // starts exactly at its rest length m_distanceBetweenCaps (a perfect constraint would remove any
+        // initial violation within one step).
+        const real_t halfLength = 0.5 * m_capLength + r;  // center to attachment point
+        real_t beadTheta = 0.0;
+        Vector3r beadCenter = path(beadTheta);
+        Vector3r dir = (path(nextTheta(path, beadTheta, beadCenter, halfLength, rhoOut)) - beadCenter).normalized();
+        while (true) {
+            const Quaternion4r rot = Eigen::Quaternion<real_t>::FromTwoVectors(Vector3r::UnitZ(), dir);
+            m_chainEntities.push_back(engine.addRigidBody(sphereShape, physics::RigidState(beadCenter, rot), capProps));
+
+            const Vector3r top = beadCenter + halfLength * dir;
+            beadTheta = nextTheta(path, beadTheta, top, m_distanceBetweenCaps + halfLength, rhoOut);
+            if (!std::isfinite(beadTheta)) break;
+            beadCenter = path(beadTheta);
+            dir = (beadCenter - top).normalized();
         }
         engine.track(m_chainEntities.back(), "chain_end");
-        size_t numCaps = m_chainEntities.size();
-        real_t chainLength = (numCaps - 1) * (m_spacing + m_capLength);
+        const size_t numCaps = m_chainEntities.size();
+        const real_t chainLength = numCaps * 2.0 * halfLength + (numCaps - 1) * m_distanceBetweenCaps;
         std::cout << "ChainFountainScene: Created " << numCaps << " capsules, total chain length = " << chainLength << std::endl;
 
-
-        const Vector3r localTop(0.0, 0.0, m_capLength * 0.5 + m_capRadius);
-        const Vector3r localBottom(0.0, 0.0, -m_capLength * 0.5 - m_capRadius);
+        const Vector3r localTop(0.0, 0.0, halfLength);
+        const Vector3r localBottom(0.0, 0.0, -halfLength);
 
         for (size_t i = 1; i < m_chainEntities.size(); ++i) {
-            auto capPrev = m_chainEntities[i - 1];
-            auto capCurr = m_chainEntities[i];
-
-            engine.addLinearDistanceConstraint(capPrev, capCurr, localTop, localBottom, std::numeric_limits<real_t>::infinity(), 0.0, m_distanceBetweenCaps);
+            engine.addLinearDistanceConstraint(m_chainEntities[i - 1], m_chainEntities[i], localTop, localBottom, std::numeric_limits<real_t>::infinity(), 0.0, m_distanceBetweenCaps);
         }
     }
 
@@ -195,16 +179,6 @@ public:
         if (t >= m_settlingTime && !m_yeeted && !m_chainEntities.empty()) {
             m_yeeted = true;
             m_yeetStartTime = t;
-
-//             auto& registry = engine.world().ecs();
-//             for (auto& cap : m_chainEntities) {
-//                 if (registry.any_of<cardillo::physics::RigidProps>(cap)) {
-//                     auto& capProps = registry.get<cardillo::physics::RigidProps>(cap);
-// 
-//                     capProps.restitution_normal = 0.99;
-//                     capProps.restitution_tangential = 0.1;
-//                 }
-//             }
         }
 
         if (m_yeeted && !m_chainEntities.empty()) {
