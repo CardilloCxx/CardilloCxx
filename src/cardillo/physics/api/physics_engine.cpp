@@ -1,5 +1,7 @@
 #include "physics_engine.hpp"
 
+#include <array>
+
 #include "../../collision/collision_coal.hpp"
 #include "../../misc/timings/TimingManager.hpp"
 #include "../integration/integration_base.hpp"
@@ -85,7 +87,25 @@ void PhysicsEngine::applyForceAt(entt::entity e, const Vector3r& f, const Vector
 }
 
 void PhysicsEngine::disableCollisionBetween(entt::entity a, entt::entity b) {
-    if (m_collision_mgr) m_collision_mgr->disablePair(a, b);
+    if (!m_collision_mgr) return;
+    const auto& reg = m_world->ecs();
+    // The collision objects that move with `e`: its own collider and, for a node of a beam with hull colliders, the
+    // hull from the previous node, which ends at `e`. A node carries the hull to its next node, so without the
+    // previous one the segment before `e` (for the last node of an open beam its only segment) would still collide.
+    const auto collidersOf = [&](entt::entity e) {
+        std::array<entt::entity, 2> colliders{e, entt::null};
+        const auto* element = reg.try_get<C_BeamElement>(e);
+        if (!element || !element->prev) return colliders;
+        const entt::entity prev = *element->prev;
+        const auto* hull = reg.try_get<C_Collider_BeamHull>(prev);
+        if (hull && hull->endA == e) colliders[1] = prev;
+        return colliders;
+    };
+    for (const entt::entity ca : collidersOf(a)) {
+        for (const entt::entity cb : collidersOf(b)) {
+            if (ca != entt::null && cb != entt::null && ca != cb) m_collision_mgr->disablePair(ca, cb);
+        }
+    }
 }
 
 void PhysicsEngine::setConstraintScalarVelocity(size_t constraintIndex, real_t v) {
