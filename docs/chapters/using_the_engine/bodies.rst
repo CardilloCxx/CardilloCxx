@@ -405,3 +405,7 @@ should never) collide, most commonly a body and its constraint anchor:
 .. code-block:: cpp
 
    engine.disableCollisionBetween(anchor, arm);
+
+For a node of a beam with hull colliders (``BeamColliderMode::InterSegmentHull``)
+the call covers both segments at the node (one at a beam end), e.g. a belt end
+node welded to a carriage.

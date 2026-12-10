@@ -139,7 +139,8 @@ class CARDILLO_API PhysicsEngine {
     /// Expose the underlying ECS registry for queries and custom systems.
     const entt::registry& ecs() const { return m_world->ecs(); }
 
-    /// Disable collision checks for a specific pair.
+    /// Disable collision checks between two bodies. For a node of a beam with hull colliders
+    /// (BeamColliderMode::InterSegmentHull) this covers both segments at the node.
     void disableCollisionBetween(entt::entity a, entt::entity b);
     /// Convert a dynamic entity into a static one.
     void makeStatic(entt::entity e) { m_world->makeStatic(e); }
