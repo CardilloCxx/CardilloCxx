@@ -68,7 +68,7 @@ Eigen matrix aliases
      - Typical use
    * - :cpp:type:`Matrix33r <cardillo::Matrix33r>`
      - 3x3
-     - Inertia tensors, rotation matrices, Jacobian blocks.
+     - Inertia tensors, transformation matrices, Jacobian blocks.
    * - :cpp:type:`Matrix44r <cardillo::Matrix44r>`
      - 4x4
      - Homogeneous transforms.
@@ -80,15 +80,15 @@ Skew-symmetric helper:
 
 A 3x3 matrix representing the cross-product operator, constructed via the helper function :cpp:func:`skew_from_vector <cardillo::skew_from_vector>`.
 
-Quaternion and rotation
------------------------
+Quaternion and axis-angle
+-------------------------
 
 .. list-table::
    :header-rows: 1
    :widths: 25 75
 
    * - :cpp:type:`Quaternion4r <cardillo::Quaternion4r>`
-     - Unit quaternion for orientation storage and interpolation.
+     - Unit quaternion of an orientation (transformation matrix) for storage and interpolation.
    * - :cpp:type:`AngleAxis3r <cardillo::AngleAxis3r>`
      - Axis-angle representation; convenient for building rotations from an axis and an angle.
 
@@ -156,12 +156,22 @@ Physics-specific types (``cardillo::physics``)
 
 These live in ``physics/api/physics_types.hpp`` and are the primary types users interact with:
 
-Initial kinematics
-~~~~~~~~~~~~~~~~~~
+Kinematics
+~~~~~~~~~~
 
-The primary initial state type for a rigid body:
+Kinematic quantities follow the notation ``<basis>_<quantity>_<from><to>``: ``I_r_OP`` is the position
+vector from the origin O to the point P in the inertial basis I, ``B1_r_C1P1`` the vector from the center
+of mass C1 of body 1 to the point P1 in the body basis B1. ``A_IB`` is the transformation matrix from
+body-basis to inertial-basis coordinates, ``q_IB`` its unit quaternion; both represent the orientation of
+the body. Two-body quantities (constraints, contacts) number their bodies 1 and 2.
 
-* :cpp:struct:`RigidState <cardillo::physics::RigidState>` — describes where a body starts (position, orientation, linear velocity, angular velocity).
+* :cpp:enum:`Basis <cardillo::physics::Basis>` — ``Inertial`` (also called world basis) or ``Body``.
+* :cpp:class:`Pose <cardillo::physics::Pose>` — position ``I_r_OC`` of the center of mass and orientation
+  (``quaternion()``, ``transformationMatrix()``), with conversions of points and vectors between the
+  body and the inertial basis.
+* :cpp:class:`BodyState <cardillo::physics::BodyState>` — pose plus the velocity of the center of mass and
+  the angular velocity, read in either basis (``linearVelocity(Basis)``, ``angularVelocity(Basis)``,
+  ``pointVelocity(B_r_CP, Basis)``).
 
 Shape types
 ~~~~~~~~~~~

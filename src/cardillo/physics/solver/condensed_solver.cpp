@@ -43,7 +43,7 @@ void updateBlock(RowBlock::Kind kind, real_t mu, const Eigen::MatrixBase<Derived
         o = lamOld - o;
 }
 
-// Writes this block's row velocity xi = xi^free + Ja*du_A + Jb*du_B + complianceDiag*lambda_block
+// Writes this block's row velocity xi = xi^free + J1*du_1 + J2*du_2 + complianceDiag*lambda_block
 // (theory manual, eq:block_residual; rhs = xi^free) into out.head(blk.dim). No heap allocation:
 // `out` is caller-owned stack storage, written into via `.noalias()` rather than returned by value.
 void blockResidual(const RowBlock& blk, const VectorXr& rhs, const VectorXr& du, const VectorXr& lambda, Buf6& out) {
@@ -53,8 +53,8 @@ void blockResidual(const RowBlock& blk, const VectorXr& rhs, const VectorXr& du,
         for (const auto& contribution : blk.bodyContributions)
             o.noalias() += contribution.J * du.segment(contribution.offset, contribution.dof);
     } else {
-        if (blk.aDof > 0) o.noalias() += blk.Ja * du.segment(blk.aOff, blk.aDof);
-        if (blk.bDof > 0) o.noalias() += blk.Jb * du.segment(blk.bOff, blk.bDof);
+        if (blk.dof1 > 0) o.noalias() += blk.J1 * du.segment(blk.off1, blk.dof1);
+        if (blk.dof2 > 0) o.noalias() += blk.J2 * du.segment(blk.off2, blk.dof2);
     }
     o.noalias() += blk.complianceDiag.cwiseProduct(lambda.segment(blk.offset, blk.dim));
 }
@@ -84,19 +84,19 @@ void scatterDelta(const RowBlock& blk, const VectorXr& MinvDiag, const std::unor
         }
         return;
     }
-    if (blk.aDof > 0) {
-        tmp.head(blk.aDof).noalias() = blk.Ja.transpose() * dlambda.head(blk.dim);
-        if (const auto* gA = gyroBlockFor(blk.bodyIndexA, gyroBlocks))
-            du.segment(blk.aOff, blk.aDof).noalias() += gA->topLeftCorner(blk.aDof, blk.aDof) * tmp.head(blk.aDof);
+    if (blk.dof1 > 0) {
+        tmp.head(blk.dof1).noalias() = blk.J1.transpose() * dlambda.head(blk.dim);
+        if (const auto* g1 = gyroBlockFor(blk.bodyIndex1, gyroBlocks))
+            du.segment(blk.off1, blk.dof1).noalias() += g1->topLeftCorner(blk.dof1, blk.dof1) * tmp.head(blk.dof1);
         else
-            du.segment(blk.aOff, blk.aDof).noalias() += MinvDiag.segment(blk.aOff, blk.aDof).cwiseProduct(tmp.head(blk.aDof));
+            du.segment(blk.off1, blk.dof1).noalias() += MinvDiag.segment(blk.off1, blk.dof1).cwiseProduct(tmp.head(blk.dof1));
     }
-    if (blk.bDof > 0) {
-        tmp.head(blk.bDof).noalias() = blk.Jb.transpose() * dlambda.head(blk.dim);
-        if (const auto* gB = gyroBlockFor(blk.bodyIndexB, gyroBlocks))
-            du.segment(blk.bOff, blk.bDof).noalias() += gB->topLeftCorner(blk.bDof, blk.bDof) * tmp.head(blk.bDof);
+    if (blk.dof2 > 0) {
+        tmp.head(blk.dof2).noalias() = blk.J2.transpose() * dlambda.head(blk.dim);
+        if (const auto* g2 = gyroBlockFor(blk.bodyIndex2, gyroBlocks))
+            du.segment(blk.off2, blk.dof2).noalias() += g2->topLeftCorner(blk.dof2, blk.dof2) * tmp.head(blk.dof2);
         else
-            du.segment(blk.bOff, blk.bDof).noalias() += MinvDiag.segment(blk.bOff, blk.bDof).cwiseProduct(tmp.head(blk.bDof));
+            du.segment(blk.off2, blk.dof2).noalias() += MinvDiag.segment(blk.off2, blk.dof2).cwiseProduct(tmp.head(blk.dof2));
     }
 }
 

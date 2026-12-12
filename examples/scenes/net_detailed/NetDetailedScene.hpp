@@ -99,12 +99,12 @@ class NetDetailedScene : public SceneBase {
             std::vector<std::pair<entt::entity, Vector3r>> bodies;
             for (const real_t y : {a, -a}) {
                 const Vector3r position(side * pinX, y, pinZ);
-                const entt::entity pin = engine.addRigidBody(physics::CapsuleShape(pinRadius, pinHalfLength), physics::RigidState(position), physics::RigidProps(0));
+                const entt::entity pin = engine.addRigidBody(physics::CapsuleShape(pinRadius, pinHalfLength), physics::BodyState(physics::Pose(position)), physics::RigidProps(0));
                 (side > 0 ? m_rightPins : m_leftPins).push_back(pin);
                 bodies.emplace_back(pin, position);
                 for (const real_t z : {zLow - plateHalfExtents.z(), zHigh + plateHalfExtents.z()}) {
                     const Vector3r platePosition(side * pinX, y, z);
-                    bodies.emplace_back(engine.addRigidBody(physics::CubeShape(plateHalfExtents), physics::RigidState(platePosition), physics::RigidProps(0)), platePosition);
+                    bodies.emplace_back(engine.addRigidBody(physics::CubeShape(plateHalfExtents), physics::BodyState(physics::Pose(platePosition)), physics::RigidProps(0)), platePosition);
                 }
             }
             if (side < 0) continue;
@@ -125,14 +125,14 @@ class NetDetailedScene : public SceneBase {
     }
 
     void updateScene(physics::PhysicsEngine& engine, real_t t) override {
-        // Contact forces of the last step on the pins (the impulse acts on body b of a contact).
+        // Contact forces of the last step on the pins (the impulse acts on body 2 of a contact).
         Vector3r right = Vector3r::Zero();
         Vector3r left = Vector3r::Zero();
         for (const auto& c : engine.dynamicsAssembler().contacts()) {
-            const Vector3r impulse = c.last_impulse.x() * c.normal + c.last_impulse.y() * c.tangent1 + c.last_impulse.z() * c.tangent2;
+            const Vector3r impulse = c.last_impulse.x() * c.I_n + c.last_impulse.y() * c.I_t1 + c.last_impulse.z() * c.I_t2;
             auto add = [&](const std::vector<entt::entity>& pins, Vector3r& sum) {
-                if (std::find(pins.begin(), pins.end(), c.b) != pins.end()) sum += impulse;
-                if (std::find(pins.begin(), pins.end(), c.a) != pins.end()) sum -= impulse;
+                if (std::find(pins.begin(), pins.end(), c.entity2) != pins.end()) sum += impulse;
+                if (std::find(pins.begin(), pins.end(), c.entity1) != pins.end()) sum -= impulse;
             };
             add(m_rightPins, right);
             add(m_leftPins, left);

@@ -94,7 +94,7 @@ class NetScene : public SceneBase {
         const std::vector<RingNetLattice::Site> sites = lattice.sites();
         std::vector<entt::entity> roots;
         for (const RingNetLattice::Site& site : sites) {
-            roots.push_back(engine.createBeam(ring, section, springs, physics::RigidState(site.centre, Quaternion4r::Identity()), ringProps, segments, colliderMode).first);
+            roots.push_back(engine.createBeam(ring, section, springs, physics::BodyState(physics::Pose(site.centre, Quaternion4r::Identity())), ringProps, segments, colliderMode).first);
         }
 
         // ---- Frame and shackles: each boundary ring hangs on the frame, corner rings on both sides, by an
@@ -115,7 +115,7 @@ class NetScene : public SceneBase {
                     shackle->add(engine, frame, sites[i].centre + s.position, s.tangent, d, stringLength, stringStiffness, stringDamping);
                 } else {
                     const entt::entity node = outermostNode(engine, roots[i], d);
-                    frame.addString(engine, node, d, engine.getPosition(node).head<3>() + stringLength * d, stringStiffness, stringDamping);
+                    frame.addString(engine, node, d, engine.getPose(node).position() + stringLength * d, stringStiffness, stringDamping);
                 }
                 ++strings;
             }

@@ -52,8 +52,8 @@ struct Step {
     real_t naturalMap{0};                                                        // final check: natural map of the solver's own law
     real_t naturalMapCoulomb{0};                                                 // final check: natural map of Coulomb's law
 
-    // Velocity of the material point of the ball at the contact point. The spin is about the world
-    // y-axis, so body-fixed and spatial angular velocities coincide.
+    // Velocity of the material point of the ball at the contact point. The spin is about the inertial
+    // y-axis, so the angular velocity has the same components in the body and the inertial basis.
     Vector3r pointVelocity(bool post) const { return post ? Vector3r(vNew + omegaNew.cross(point - r)) : Vector3r(v + omega.cross(point - r)); }
     real_t gammaN(bool post) const { return pointVelocity(post).z(); }
     real_t slip(bool post) const { return pointVelocity(post).head<2>().norm(); }
@@ -86,8 +86,8 @@ Run simulate(config::SolverType solver, real_t dt, real_t T, real_t z0, real_t v
     cfg.solver_final_check = config::FinalCheck::NaturalMap;
 
     PhysicsEngine engine(cfg);
-    engine.addStaticBody(PlaneShape(Vector3r(0, 0, 1), Vector3r(0, 1, 0), 5, 5), RigidState{});
-    const auto ball = engine.addRigidBody(SphereShape(kRadius), RigidState(Vector3r(0, 0, z0), Vector3r(v0, 0, 0), Vector3r(0, omega0, 0)), RigidProps(kMass));
+    engine.addStaticBody(PlaneShape(Vector3r(0, 0, 1), Vector3r(0, 1, 0), 5, 5), BodyState{});
+    const auto ball = engine.addRigidBody(SphereShape(kRadius), BodyState(Pose(Vector3r(0, 0, z0)), Vector3r(v0, 0, 0), Vector3r(0, omega0, 0)), RigidProps(kMass));
     auto& reg = engine.ecs();
 
     Run run;
@@ -102,7 +102,7 @@ Run simulate(config::SolverType solver, real_t dt, real_t T, real_t z0, real_t v
         const auto& contacts = engine.dynamicsAssembler().contacts();
         if (!contacts.empty() && contacts.front().last_impulse(0) > kActive) {
             s.active = true;
-            s.point = contacts.front().point;
+            s.point = contacts.front().I_r_OP;
         }
         if (const auto& residual = engine.lastStepResidual()) {
             s.naturalMap = residual->contact;

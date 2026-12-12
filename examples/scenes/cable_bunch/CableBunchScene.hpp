@@ -38,7 +38,7 @@ class CableBunchScene : public SceneBase {
         auto springs = physics::BeamSpringParams::fromMaterial(E, nu);
         springs.setDampingFromFactor((real_t)1.0);
         physics::RigidProps props = physics::RigidProps::withDensity(rho);
-        physics::RigidState stateDefaults(Vector3r::Zero(), Vector3r::Zero(), Quaternion4r::Identity());
+        physics::BodyState stateDefaults;
 
         const size_t segments = 50;
 
@@ -75,7 +75,7 @@ class CableBunchScene : public SceneBase {
         anchorProps.mass = (real_t)0.0;  // static/kinematic
         anchorProps.visual = false;      // do not render
         anchorProps.collidable = false;  // avoid collisions for the tiny proxy
-        entt::entity anchor = engine.addRigidBody(anchorShape, physics::RigidState(wallPos), anchorProps);
+        entt::entity anchor = engine.addRigidBody(anchorShape, physics::BodyState(physics::Pose(wallPos)), anchorProps);
         m_anchor = anchor;  // Save it to apply trajectories later
         m_startPos = wallPos;
 
@@ -83,7 +83,7 @@ class CableBunchScene : public SceneBase {
         const real_t visDiam = (bunchRadius * (real_t)2.0) * (real_t)1.4;
         physics::CubeShape visShape(Vector3r(visDiam, visDiam, visDiam));
         physics::RigidProps visProps = physics::RigidProps::withDensity((real_t)100.0);
-        entt::entity visCube = engine.addRigidBody(visShape, physics::RigidState(centerPoints.front()), visProps);
+        entt::entity visCube = engine.addRigidBody(visShape, physics::BodyState(physics::Pose(centerPoints.front())), visProps);
 
         // Create physical beams in the engine and attach their ends to the (invisible) anchor
         for (const auto& spl : allSplines) {
@@ -123,11 +123,11 @@ class CableBunchScene : public SceneBase {
         const real_t obsH = 0.2;
         physics::CylinderShape cylShape(obsR, obsH);
         for (auto& p : obsPos) {
-            engine.addStaticBody(cylShape, physics::RigidState(p));
+            engine.addStaticBody(cylShape, physics::BodyState(physics::Pose(p)));
         }
 
         // Add Floor
-        engine.addStaticBody(physics::CubeShape(Vector3r(10.0, 10.0, 0.05)), physics::RigidState(Vector3r(0.0, 0.0, -0.05)));
+        engine.addStaticBody(physics::CubeShape(Vector3r(10.0, 10.0, 0.05)), physics::BodyState(physics::Pose(Vector3r(0.0, 0.0, -0.05))));
 
         // Trajectory spline through the obstacles (visualized by a static, non-collidable beam)
         std::vector<Vector3r> trajPoints = {wallPos, Vector3r(1.5, 0.0, 0.05), Vector3r(2.0, -0.15, 0.05), Vector3r(2.5, 0.15, 0.05), Vector3r(3.0, 0.0, 0.05)};

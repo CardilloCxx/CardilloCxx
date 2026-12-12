@@ -2,7 +2,7 @@
 #include "../collision/collision_coal.hpp"
 #include "../physics/assembly/dynamics_assembler.hpp"
 #include "../physics/constraints/constraints.hpp"
-#include "../rigid_body/rigid_body.hpp"
+#include "../physics/body_kinematics.hpp"
 #include "mesh_generator.hpp"
 
 #include <vtkCellArray.h>
@@ -144,8 +144,8 @@ void VtkWriter::enrichPressure(std::vector<EntityMesh>& meshes, const World& sys
     for (const auto& c : contacts) {
         const real_t pn = std::max((real_t)0, c.last_impulse(0)) * invDt;
         if (pn <= (real_t)0) continue;
-        compressiveForce[entityKey(c.a)] += pn;
-        compressiveForce[entityKey(c.b)] += pn;
+        compressiveForce[entityKey(c.entity1)] += pn;
+        compressiveForce[entityKey(c.entity2)] += pn;
     }
 
     for (auto& m : meshes) {
@@ -177,7 +177,7 @@ void VtkWriter::enrichManifolds(std::vector<collision::ContactManifold>& manifol
     // detectAll() runs before the solve step, so Contact::last_impulse there is still last
     // step's warmstart seed. `contacts` here is fetched after the solve (same as the existing
     // contacts stream), so match manifold points to their solved Contact by position instead --
-    // Contact::point is computed in makeContact() as the same (p1+p2)*0.5 mid-surface point that
+    // Contact::I_r_OP is computed in makeContact() as the same (p1+p2)*0.5 mid-surface point that
     // coal::ContactPatch::getPoint() gives, so the match is exact (to floating-point noise).
     constexpr real_t kMatchDist2 = (real_t)1e-12;
     const real_t invDt = (dt > (real_t)0) ? ((real_t)1 / dt) : (real_t)1;
@@ -185,9 +185,9 @@ void VtkWriter::enrichManifolds(std::vector<collision::ContactManifold>& manifol
     for (auto& m : manifolds) {
         for (auto& pt : m.points) {
             for (const auto& c : contacts) {
-                const bool samePair = (c.a == m.a && c.b == m.b) || (c.a == m.b && c.b == m.a);
+                const bool samePair = (c.entity1 == m.entity1 && c.entity2 == m.entity2) || (c.entity1 == m.entity2 && c.entity2 == m.entity1);
                 if (!samePair) continue;
-                if ((c.point - pt.position).squaredNorm() <= kMatchDist2) {
+                if ((c.I_r_OP - pt.I_r_OP).squaredNorm() <= kMatchDist2) {
                     pt.impulse = c.last_impulse;
                     break;
                 }
@@ -200,9 +200,9 @@ void VtkWriter::enrichManifolds(std::vector<collision::ContactManifold>& manifol
         Vector3r areaVec = Vector3r::Zero();
         const std::size_t n = m.points.size();
         for (std::size_t i = 0; i < n; ++i) {
-            areaVec += m.points[i].position.cross(m.points[(i + 1) % n].position);
+            areaVec += m.points[i].I_r_OP.cross(m.points[(i + 1) % n].I_r_OP);
         }
-        const real_t area = (real_t)0.5 * std::abs(areaVec.dot(m.normal));
+        const real_t area = (real_t)0.5 * std::abs(areaVec.dot(m.I_n));
         if (area <= (real_t)1e-12) continue;
 
         real_t pnSum = (real_t)0;
@@ -230,8 +230,8 @@ vtkSmartPointer<vtkPolyData> VtkWriter::meshesToPolyData(const std::vector<Entit
 
     auto velocity = makeFloatArray("velocity", 3);
     auto acceleration = makeFloatArray("acceleration", 3);
-    auto angularVelocity = makeFloatArray("angular_velocity", 3);
-    auto angularVelocityWorld = makeFloatArray("angular_velocity_world", 3);
+    auto angularVelocityBody = makeFloatArray("angular_velocity_body", 3);
+    auto angularVelocityInertial = makeFloatArray("angular_velocity_inertial", 3);
     auto entityVelocity = makeFloatArray("entity_velocity", 3);
     auto entityId = makeIntArray("entity_id");
     auto beamLengthRatio = makeFloatArray("beam_length_ratio", 1);
@@ -243,8 +243,8 @@ vtkSmartPointer<vtkPolyData> VtkWriter::meshesToPolyData(const std::vector<Entit
         const bool usePV = m.perVertexVelocity.size() == m.vertices.size();
         const bool usePA = m.perVertexAcceleration.size() == m.vertices.size();
         const bool useUV = m.hasUV && m.uvs.size() == m.vertices.size();
-        const Vector3r omegaWorld = m.R * m.omega;
-        const Vector3r alphaWorld = m.R * m.alpha;
+        const Vector3r I_omega_IB = m.A_IB * m.B_omega_IB;
+        const Vector3r I_psi_IB = m.A_IB * m.B_psi_IB;
 
         for (std::size_t i = 0; i < m.vertices.size(); ++i) {
             const Vector3r& p = m.vertices[i];
@@ -254,8 +254,8 @@ vtkSmartPointer<vtkPolyData> VtkWriter::meshesToPolyData(const std::vector<Entit
             if (usePV) {
                 v = m.perVertexVelocity[i];
             } else if (m.hasKinematics) {
-                const Vector3r rWorld = p - m.center;
-                v = m.vlin + omegaWorld.cross(rWorld);
+                const Vector3r I_r_CP = p - m.I_r_OC;
+                v = m.I_v_C + I_omega_IB.cross(I_r_CP);
             }
             velocity->InsertNextTuple3(f32(v.x()), f32(v.y()), f32(v.z()));
 
@@ -263,16 +263,16 @@ vtkSmartPointer<vtkPolyData> VtkWriter::meshesToPolyData(const std::vector<Entit
             if (usePA) {
                 a = m.perVertexAcceleration[i];
             } else if (m.hasKinematics) {
-                const Vector3r rWorld = p - m.center;
-                a = m.alin + alphaWorld.cross(rWorld) + omegaWorld.cross(omegaWorld.cross(rWorld));
+                const Vector3r I_r_CP = p - m.I_r_OC;
+                a = m.I_a_C + I_psi_IB.cross(I_r_CP) + I_omega_IB.cross(I_omega_IB.cross(I_r_CP));
             }
             acceleration->InsertNextTuple3(f32(a.x()), f32(a.y()), f32(a.z()));
 
-            const Vector3r omega = m.hasKinematics ? m.omega : Vector3r::Zero();
-            angularVelocity->InsertNextTuple3(f32(omega.x()), f32(omega.y()), f32(omega.z()));
-            angularVelocityWorld->InsertNextTuple3(f32(omegaWorld.x()), f32(omegaWorld.y()), f32(omegaWorld.z()));
+            const Vector3r B_omega_IB = m.hasKinematics ? m.B_omega_IB : Vector3r::Zero();
+            angularVelocityBody->InsertNextTuple3(f32(B_omega_IB.x()), f32(B_omega_IB.y()), f32(B_omega_IB.z()));
+            angularVelocityInertial->InsertNextTuple3(f32(I_omega_IB.x()), f32(I_omega_IB.y()), f32(I_omega_IB.z()));
 
-            const Vector3r ev = usePV ? m.perVertexVelocity[i] : (m.hasKinematics ? m.vlin : Vector3r::Zero());
+            const Vector3r ev = usePV ? m.perVertexVelocity[i] : (m.hasKinematics ? m.I_v_C : Vector3r::Zero());
             entityVelocity->InsertNextTuple3(f32(ev.x()), f32(ev.y()), f32(ev.z()));
 
             entityId->InsertNextValue(m.entityId);
@@ -301,8 +301,8 @@ vtkSmartPointer<vtkPolyData> VtkWriter::meshesToPolyData(const std::vector<Entit
     vtkPointData* pdData = pd->GetPointData();
     pdData->AddArray(velocity);
     pdData->AddArray(acceleration);
-    pdData->AddArray(angularVelocity);
-    pdData->AddArray(angularVelocityWorld);
+    pdData->AddArray(angularVelocityBody);
+    pdData->AddArray(angularVelocityInertial);
     pdData->AddArray(entityVelocity);
     pdData->AddArray(entityId);
     pdData->AddArray(beamLengthRatio);
@@ -312,15 +312,18 @@ vtkSmartPointer<vtkPolyData> VtkWriter::meshesToPolyData(const std::vector<Entit
 }
 
 vtkSmartPointer<vtkPolyData> VtkWriter::springsToPolyData(const World& sys) const {
+    // Point fields: one point per constraint at its attachment point P2 with to1to2 = I_r_OP1 - I_r_OP2
+    // (the vector to P1); for joints a second point at the joint origin J (= P2) with to1 = I_r_OP1 - I_r_OJ,
+    // to2 = I_r_OP2 - I_r_OJ and the joint axes ex, ey, ez of body 1 (columns of A_IJ1).
     const auto& patterns = sys.constraintPatterns();
     std::vector<Vector3r> positions;
     positions.reserve(patterns.size());
-    std::vector<Vector3r> toAtoB;
-    toAtoB.reserve(patterns.size());
+    std::vector<Vector3r> to1to2;
+    to1to2.reserve(patterns.size());
 
     std::vector<Vector3r> tr_jointPos;
-    std::vector<Vector3r> tr_toA;
-    std::vector<Vector3r> tr_toB;
+    std::vector<Vector3r> tr_to1;
+    std::vector<Vector3r> tr_to2;
     std::vector<Vector3r> tr_ex;
     std::vector<Vector3r> tr_ey;
     std::vector<Vector3r> tr_ez;
@@ -328,30 +331,28 @@ vtkSmartPointer<vtkPolyData> VtkWriter::springsToPolyData(const World& sys) cons
     for (const auto& uptr : patterns) {
         if (!uptr) continue;
 
-        Vector3r xA, xB;
-        if (uptr->getAttachPointsWorld(xA, xB)) {
-            positions.push_back(xB);
-            toAtoB.push_back(xA - xB);
+        Vector3r I_r_OP1, I_r_OP2;
+        if (uptr->getAttachPointsInertial(I_r_OP1, I_r_OP2)) {
+            positions.push_back(I_r_OP2);
+            to1to2.push_back(I_r_OP1 - I_r_OP2);
         }
 
         if (auto* tr = dynamic_cast<const physics::TranslationRotationConstraint*>(uptr.get())) {
-            const Vector3r jointPos = xB;
+            const Vector3r jointPos = I_r_OP2;
 
             const auto& reg = sys.ecs();
-            const entt::entity a = tr->entityA();
-            if (a == entt::null || !reg.all_of<C_Orientation>(a)) continue;
-            const auto stateA = RigidBody::getState(reg, a);
-            const Matrix33r A_IK1 = stateA.rotation();
+            const entt::entity e1 = tr->entity1();
+            if (e1 == entt::null || !reg.all_of<C_Orientation>(e1)) continue;
 
             const physics::JointProperties& jp = tr->jointProperties();
-            const Matrix33r A_IJ = A_IK1 * jp.A_K1J;
+            const Matrix33r A_IJ1 = physics::readPose(reg, e1).transformationMatrix() * jp.A_B1J;
 
             tr_jointPos.push_back(jointPos);
-            tr_toA.push_back(xA - jointPos);
-            tr_toB.push_back(xB - jointPos);
-            tr_ex.push_back(A_IJ.col(0));
-            tr_ey.push_back(A_IJ.col(1));
-            tr_ez.push_back(A_IJ.col(2));
+            tr_to1.push_back(I_r_OP1 - jointPos);
+            tr_to2.push_back(I_r_OP2 - jointPos);
+            tr_ex.push_back(A_IJ1.col(0));
+            tr_ey.push_back(A_IJ1.col(1));
+            tr_ez.push_back(A_IJ1.col(2));
         }
     }
 
@@ -369,11 +370,11 @@ vtkSmartPointer<vtkPolyData> VtkWriter::springsToPolyData(const World& sys) cons
         verts->InsertNextCell(1, &idx);
     }
 
-    auto toAtoBArr = makeFloatArray("toAtoB", 3);
-    for (const auto& v : toAtoB) toAtoBArr->InsertNextTuple3(f32(v.x()), f32(v.y()), f32(v.z()));
-    for (std::size_t i = 0; i < n_tr; ++i) toAtoBArr->InsertNextTuple3(0.f, 0.f, 0.f);
+    auto to1to2Arr = makeFloatArray("to1to2", 3);
+    for (const auto& v : to1to2) to1to2Arr->InsertNextTuple3(f32(v.x()), f32(v.y()), f32(v.z()));
+    for (std::size_t i = 0; i < n_tr; ++i) to1to2Arr->InsertNextTuple3(0.f, 0.f, 0.f);
 
-    vtkSmartPointer<vtkFloatArray> toAArr, toBArr, exArr, eyArr, ezArr;
+    vtkSmartPointer<vtkFloatArray> to1Arr, to2Arr, exArr, eyArr, ezArr;
     if (n_tr > 0) {
         const auto fillTrField = [&](const char* name, const std::vector<Vector3r>& tail) {
             auto arr = makeFloatArray(name, 3);
@@ -381,8 +382,8 @@ vtkSmartPointer<vtkPolyData> VtkWriter::springsToPolyData(const World& sys) cons
             for (const auto& v : tail) arr->InsertNextTuple3(f32(v.x()), f32(v.y()), f32(v.z()));
             return arr;
         };
-        toAArr = fillTrField("toA", tr_toA);
-        toBArr = fillTrField("toB", tr_toB);
+        to1Arr = fillTrField("to1", tr_to1);
+        to2Arr = fillTrField("to2", tr_to2);
         exArr = fillTrField("ex", tr_ex);
         eyArr = fillTrField("ey", tr_ey);
         ezArr = fillTrField("ez", tr_ez);
@@ -392,10 +393,10 @@ vtkSmartPointer<vtkPolyData> VtkWriter::springsToPolyData(const World& sys) cons
     pd->SetPoints(points);
     pd->SetVerts(verts);
     vtkPointData* pdData = pd->GetPointData();
-    pdData->AddArray(toAtoBArr);
+    pdData->AddArray(to1to2Arr);
     if (n_tr > 0) {
-        pdData->AddArray(toAArr);
-        pdData->AddArray(toBArr);
+        pdData->AddArray(to1Arr);
+        pdData->AddArray(to2Arr);
         pdData->AddArray(exArr);
         pdData->AddArray(eyArr);
         pdData->AddArray(ezArr);
@@ -415,11 +416,11 @@ vtkSmartPointer<vtkPolyData> VtkWriter::contactManifoldsToPolyData(const std::ve
     auto penetrationArr = makeFloatArray("penetration", 1);
     auto pressureArr = makeFloatArray("pressure", 1);
     auto frictionMuArr = makeFloatArray("friction_mu", 1);
-    auto idAArr = makeIntArray("id_a");
-    auto idBArr = makeIntArray("id_b");
+    auto id1Arr = makeIntArray("id_1");
+    auto id2Arr = makeIntArray("id_2");
     auto patchIdArr = makeIntArray("patch_id");
-    // Percussion (impulse over the step) acting on body B (id_b) at each contact point:
-    // pn * normal + pt1 * tangent1 + pt2 * tangent2, normal from A to B (see Contact::last_impulse).
+    // Percussion (impulse over the step) acting on body 2 (id_2) at each contact point:
+    // pn * I_n + pt1 * I_t1 + pt2 * I_t2, normal from body 1 to body 2 (see Contact::last_impulse).
     auto pnArr = makeFloatArray("pn", 1);
     auto pt1Arr = makeFloatArray("pt1", 1);
     auto pt2Arr = makeFloatArray("pt2", 1);
@@ -435,16 +436,16 @@ vtkSmartPointer<vtkPolyData> VtkWriter::contactManifoldsToPolyData(const std::ve
         if (n == 0) continue;
 
         for (const auto& pt : m.points) {
-            points->InsertNextPoint(f32(pt.position.x()), f32(pt.position.y()), f32(pt.position.z()));
+            points->InsertNextPoint(f32(pt.I_r_OP.x()), f32(pt.I_r_OP.y()), f32(pt.I_r_OP.z()));
 
-            normalArr->InsertNextTuple3(f32(m.normal.x()), f32(m.normal.y()), f32(m.normal.z()));
-            tangent1Arr->InsertNextTuple3(f32(m.tangent1.x()), f32(m.tangent1.y()), f32(m.tangent1.z()));
-            tangent2Arr->InsertNextTuple3(f32(m.tangent2.x()), f32(m.tangent2.y()), f32(m.tangent2.z()));
+            normalArr->InsertNextTuple3(f32(m.I_n.x()), f32(m.I_n.y()), f32(m.I_n.z()));
+            tangent1Arr->InsertNextTuple3(f32(m.I_t1.x()), f32(m.I_t1.y()), f32(m.I_t1.z()));
+            tangent2Arr->InsertNextTuple3(f32(m.I_t2.x()), f32(m.I_t2.y()), f32(m.I_t2.z()));
             penetrationArr->InsertNextValue(f32(m.penetration));
             pressureArr->InsertNextValue(f32(m.pressure));
             frictionMuArr->InsertNextValue(f32(m.friction_mu));
-            idAArr->InsertNextValue((int)entt::to_integral(m.a));
-            idBArr->InsertNextValue((int)entt::to_integral(m.b));
+            id1Arr->InsertNextValue((int)entt::to_integral(m.entity1));
+            id2Arr->InsertNextValue((int)entt::to_integral(m.entity2));
             patchIdArr->InsertNextValue((int)im);
 
             const real_t pn = std::max<real_t>((real_t)0, pt.impulse.x());
@@ -454,8 +455,8 @@ vtkSmartPointer<vtkPolyData> VtkWriter::contactManifoldsToPolyData(const std::ve
             pt1Arr->InsertNextValue(f32(pt1));
             pt2Arr->InsertNextValue(f32(pt2));
             ptMagArr->InsertNextValue(static_cast<float>(std::sqrt((double)pt1 * pt1 + (double)pt2 * pt2)));
-            const Vector3r pN = pn * m.normal;
-            const Vector3r pT = pt1 * m.tangent1 + pt2 * m.tangent2;
+            const Vector3r pN = pn * m.I_n;
+            const Vector3r pT = pt1 * m.I_t1 + pt2 * m.I_t2;
             const Vector3r pvec = pN + pT;
             percussionNormalArr->InsertNextTuple3(f32(pN.x()), f32(pN.y()), f32(pN.z()));
             percussionTangentArr->InsertNextTuple3(f32(pT.x()), f32(pT.y()), f32(pT.z()));
@@ -488,8 +489,8 @@ vtkSmartPointer<vtkPolyData> VtkWriter::contactManifoldsToPolyData(const std::ve
     pdData->AddArray(penetrationArr);
     pdData->AddArray(pressureArr);
     pdData->AddArray(frictionMuArr);
-    pdData->AddArray(idAArr);
-    pdData->AddArray(idBArr);
+    pdData->AddArray(id1Arr);
+    pdData->AddArray(id2Arr);
     pdData->AddArray(patchIdArr);
     pdData->AddArray(pnArr);
     pdData->AddArray(pt1Arr);

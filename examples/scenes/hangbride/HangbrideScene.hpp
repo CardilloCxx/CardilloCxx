@@ -33,10 +33,10 @@ public:
 
         // Create cliff blocks as static obstacle cubes
         physics::CubeShape leftCliffShape{Vector3r(cliffThickness*(real_t)0.5, cliffWidthY*(real_t)0.5, cliffHeight*(real_t)0.5)};
-        physics::RigidState leftCliffState; leftCliffState.position = Vector3r(leftX, 0.0, cliffCenterZ); leftCliffState.setOrientation(Quaternion4r::Identity());
+        physics::BodyState leftCliffState(physics::Pose(Vector3r(leftX, 0.0, cliffCenterZ), Quaternion4r::Identity()));
         physics::RigidProps leftCliffProps; entt::entity eLeft = engine.addRigidBody(leftCliffShape, leftCliffState, leftCliffProps);
         physics::CubeShape rightCliffShape{Vector3r(cliffThickness*(real_t)0.5, cliffWidthY*(real_t)0.5, cliffHeight*(real_t)0.5)};
-        physics::RigidState rightCliffState; rightCliffState.position = Vector3r(rightX, 0.0, cliffCenterZ); rightCliffState.setOrientation(Quaternion4r::Identity());
+        physics::BodyState rightCliffState(physics::Pose(Vector3r(rightX, 0.0, cliffCenterZ), Quaternion4r::Identity()));
         physics::RigidProps rightCliffProps; entt::entity eRight = engine.addRigidBody(rightCliffShape, rightCliffState, rightCliffProps);
 
         // Tripod parameters
@@ -83,7 +83,7 @@ public:
                 engine.addLinearDistanceConstraint(apexEntity, cliffEntity, Vector3r::Zero(), cliffLocal, legK, legD);
             };
 
-            // Choose the relevant cliff and its local frame (identity rotation)
+            // Choose the relevant cliff and its basis (identity orientation)
             const bool isLeft = leftSide;
             entt::entity cliffE = isLeft ? eLeft : eRight;
 
@@ -98,7 +98,7 @@ public:
             const real_t frontSpreadY = (real_t)0.14;   // symmetric under apex (reduced to prevent overlap)
             const real_t backInward   = (real_t)0.26;   // stabilizing back leg further from edge
 
-            // Apex Y in cliff-local frame (cliff centers are at y=0)
+            // Apex y relative to the cliff center, cliff basis (cliff centers are at y=0)
             const real_t yApexLocal = apex.y();
             auto clampY = [&](real_t y){ return std::min(std::max(y, -halfY + (real_t)0.02), halfY - (real_t)0.02); };
 
@@ -139,21 +139,21 @@ public:
             return e;
         };
 
-        auto addRopeChain = [&](entt::entity eA, const Vector3r& pA, entt::entity eB, const Vector3r& pB,
+        auto addRopeChain = [&](entt::entity e1, const Vector3r& I_r_OP1, entt::entity e2, const Vector3r& I_r_OP2,
                                 int segments, real_t nodeMass, real_t k, real_t d) -> std::vector<entt::entity> {
             std::vector<entt::entity> nodes; nodes.reserve((size_t)segments);
             for (int i = 0; i < segments; ++i) {
                 real_t t = (segments == 1) ? (real_t)0.5 : (real_t)i / (real_t)(segments - 1);
-                Vector3r p = (real_t)1.0 * ((real_t)1.0 - t) * pA + t * pB;
+                Vector3r p = (real_t)1.0 * ((real_t)1.0 - t) * I_r_OP1 + t * I_r_OP2;
                 nodes.push_back(createPointMass(nodeMass, p, (real_t)0.03));
             }
             // Spring helper between two entities (point masses or anchor obstacles)
-            auto addSpring = [&](entt::entity A, entt::entity B, const Vector3r& rA, const Vector3r& rB, real_t kmul){
-                engine.addLinearDistanceConstraint(A, B, rA, rB, k * kmul, d);
+            auto addSpring = [&](entt::entity e1, entt::entity e2, const Vector3r& B1_r_C1P1, const Vector3r& B2_r_C2P2, real_t kmul){
+                engine.addLinearDistanceConstraint(e1, e2, B1_r_C1P1, B2_r_C2P2, k * kmul, d);
             };
             // Attach ends
-            addSpring(nodes.front(), eA, Vector3r::Zero(), Vector3r::Zero(), (real_t)1.0);
-            addSpring(nodes.back(),  eB, Vector3r::Zero(), Vector3r::Zero(), (real_t)1.0);
+            addSpring(nodes.front(), e1, Vector3r::Zero(), Vector3r::Zero(), (real_t)1.0);
+            addSpring(nodes.back(),  e2, Vector3r::Zero(), Vector3r::Zero(), (real_t)1.0);
             // Chain segments
             for (int i = 0; i + 1 < segments; ++i) {
                 addSpring(nodes[i], nodes[i+1], Vector3r::Zero(), Vector3r::Zero(), (real_t)1.0);
@@ -173,8 +173,8 @@ public:
         std::vector<entt::entity> rope1 = addRopeChain(anchorsL[1], apexL[1], anchorsR[1], apexR[1], segments, ropeNodeMass, ropeK, ropeD);
 
         // Helper to add a 3D translational spring
-        auto add3DSpring = [&](entt::entity A, entt::entity B, const Vector3r& rA, const Vector3r& rB, real_t k, real_t d){
-            engine.addLinearDistanceConstraint(A, B, rA, rB, k, d);
+        auto add3DSpring = [&](entt::entity e1, entt::entity e2, const Vector3r& B1_r_C1P1, const Vector3r& B2_r_C2P2, real_t k, real_t d){
+            engine.addLinearDistanceConstraint(e1, e2, B1_r_C1P1, B2_r_C2P2, k, d);
         };
 
         // Add floor boards (planks) hanging from the two ropes
@@ -228,7 +228,7 @@ public:
 
             // Create plank as a rigid body cube (identity orientation)
             physics::CubeShape plankShape{plankHalf};
-            physics::RigidState plankState; plankState.position = center; plankState.setOrientation(Quaternion4r::Identity());
+            physics::BodyState plankState(physics::Pose(center, Quaternion4r::Identity()));
             physics::RigidProps plankProps; plankProps.mass = plankMass; entt::entity plank = engine.addRigidBody(plankShape, plankState, plankProps);
             planks.push_back(plank);
 
@@ -240,24 +240,18 @@ public:
         // Connect adjacent planks at their left and right surfaces to form a continuous deck
         // Replace single stiff springs between neighboring planks by a short rope (series of springs)
         // so the connection behaves more like a rope (limits extension more than contraction).
-        auto addShortRopeBetween = [&](entt::entity A, entt::entity B,
-                                        const Vector3r& rA, const Vector3r& rB,
+        auto addShortRopeBetween = [&](entt::entity e1, entt::entity e2,
+                                        const Vector3r& B1_r_C1P1, const Vector3r& B2_r_C2P2,
                                         int segmentsRope, real_t kRope, real_t dRope) {
-            // Compute approximate world positions for A and B attachment points.
-            // Use position component if available; if not, fall back to origin.
-            auto& reg = engine.ecs();
-            Vector3r posA = Vector3r::Zero();
-            Vector3r posB = Vector3r::Zero();
-            if (auto pa = reg.try_get<C_Position3>(A)) posA = pa->value + rA;
-            else posA = rA;
-            if (auto pb = reg.try_get<C_Position3>(B)) posB = pb->value + rB;
-            else posB = rB;
+            // Attachment points P1 and P2 (inertial basis); a null entity has the identity pose.
+            const Vector3r I_r_OP1 = engine.getPose(e1).bodyPointToInertial(B1_r_C1P1);
+            const Vector3r I_r_OP2 = engine.getPose(e2).bodyPointToInertial(B2_r_C2P2);
 
-            // Create rope nodes (point masses) between posA and posB
+            // Create rope nodes (point masses) between I_r_OP1 and I_r_OP2
             std::vector<entt::entity> nodes; nodes.reserve((size_t)segmentsRope);
             for (int s = 0; s < segmentsRope; ++s) {
                 real_t t = (segmentsRope == 1) ? (real_t)0.5 : (real_t)s / (real_t)(segmentsRope - 1);
-                Vector3r p = ((real_t)1 - t) * posA + t * posB;
+                Vector3r p = ((real_t)1 - t) * I_r_OP1 + t * I_r_OP2;
                 nodes.push_back(createPointMass((real_t)0.02, p, (real_t)0.02));
             }
 
@@ -267,8 +261,8 @@ public:
             };
 
             // Attach ends
-            addLink(A, nodes.front(), rA, Vector3r::Zero());
-            addLink(nodes.back(), B, Vector3r::Zero(), rB);
+            addLink(e1, nodes.front(), B1_r_C1P1, Vector3r::Zero());
+            addLink(nodes.back(), e2, Vector3r::Zero(), B2_r_C2P2);
 
             // Chain internal nodes
             for (int s = 0; s + 1 < segmentsRope; ++s) {

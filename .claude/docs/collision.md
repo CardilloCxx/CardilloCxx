@@ -2,7 +2,7 @@
 
 Code: `src/cardillo/collision/collision_coal.{hpp,cpp}`, `beam_hull_shape.{hpp,cpp}`, `contact_tracker.*`,
 `src/cardillo/physics/assets/{rigid_body_factory,beam_factory,assets}.cpp`, contact rows in
-`DynamicsAssembler::rebuildW_()`.
+`DynamicsAssembler::rebuildW()`.
 
 ## Coal version
 
@@ -28,10 +28,10 @@ tilted box are dropped. Contact matching for warm starts: `ContactTracker`
 ## Mesh bodies
 
 - **Frames:** a dynamic mesh body (mass > 0) is normalized at creation: its pose is shifted to the
-  centre of mass and rotated into the principal axes, so it differs from the requested `RigidState`.
-  Everything given in body coordinates (constraint attachment points, body-frame rotations of
-  trajectories) refers to this principal frame. Read the actual pose from the ECS
-  (`C_Position3`, `C_Orientation`) and convert world-defined points. `C_Mesh::normalized` records the
+  centre of mass and rotated into the principal axes, so it differs from the requested `BodyState`.
+  Everything given in body coordinates (constraint attachment points, rotations of trajectories
+  about body axes) refers to this principal-axes basis. Read the actual pose with `engine.getPose(e)`
+  and convert points given in the inertial basis (`Pose::inertialPointToBody`). `C_Mesh::normalized` records the
   choice so the normalized mesh is still used after `makeStatic()`.
 - **Triangle meshes (BVH)** yield one contact point per intersecting triangle, i.e. poor support for
   boxes lying on large triangles. For closed convex meshes set `MeshShape::convex = true`: Coal then

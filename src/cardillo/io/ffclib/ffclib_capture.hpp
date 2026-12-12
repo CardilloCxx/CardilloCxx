@@ -13,7 +13,7 @@ class DynamicsAssembler;
 //
 //   M v = H r + G lambda + f
 //   G^T v + b + C lambda = 0                            C = diag(C_g): Moreau-theta scaled compliances
-//   u = H^T v + w,  K_mu* ∋ u + (mu ||u_T||, 0, 0) ⊥ r ∈ K_mu   per contact, local frame (N, T1, T2)
+//   u = H^T v + w,  K_mu* ∋ u + (mu ||u_T||, 0, 0) ⊥ r ∈ K_mu   per contact, contact basis (N, T1, T2)
 //
 // v = u_{n+1}, r the contact percussions (Contact::last_impulse), lambda the bilateral percussions
 // pi = h lambda_theta (springs, then dampers).

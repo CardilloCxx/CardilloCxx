@@ -70,14 +70,14 @@ Run simulate(config::SolverType solver, bool trueSchur, bool obstacle) {
     cfg.pj_max_iterations = 100000;
 
     physics::PhysicsEngine engine(cfg);
-    const auto support = engine.addStaticBody(physics::SphereShape(0.01), physics::RigidState(Vector3r::Zero()));
+    const auto support = engine.addStaticBody(physics::SphereShape(0.01), physics::BodyState(physics::Pose(Vector3r::Zero())));
 
     // Horizontal rod that swings down under gravity.
     misc::LinearSpline line(Vector3r::Zero(), Vector3r(0.5, 0, 0));
     const auto section = physics::BeamCrossSection::round(0.005);
     auto springs = physics::BeamSpringParams::fromMaterial(1e7, 0.3);
     springs.setDampingFromFactor(0.01);
-    const physics::RigidState stateDefaults(Vector3r::Zero(), Vector3r::Zero(), Quaternion4r::Identity());
+    const physics::BodyState stateDefaults;
     const auto ends = engine.createBeam(line, section, springs, stateDefaults, physics::RigidProps::withDensity(1000.0), 20);
     engine.addRigidConstraint(ends.first, support);
     engine.disableCollisionBetween(ends.first, support);
@@ -85,14 +85,14 @@ Run simulate(config::SolverType solver, bool trueSchur, bool obstacle) {
     // Sphere in the path of the rod, 25 degrees below the horizontal.
     const real_t angle = 25.0 * M_PI / 180.0;
     entt::entity sphere{entt::null};
-    if (obstacle) sphere = engine.addStaticBody(physics::SphereShape(0.05), physics::RigidState(Vector3r(0.4 * std::cos(angle), 0, -0.4 * std::sin(angle))));
+    if (obstacle) sphere = engine.addStaticBody(physics::SphereShape(0.05), physics::BodyState(physics::Pose(Vector3r(0.4 * std::cos(angle), 0, -0.4 * std::sin(angle)))));
 
     Run r;
     while (!engine.isFinished()) {
         engine.step();
         r.maxBilateral = std::max(r.maxBilateral, bilateralResidual(engine));
         const auto& contacts = engine.dynamicsAssembler().contacts();
-        if (std::any_of(contacts.begin(), contacts.end(), [&](const collision::Contact& c) { return c.a == sphere || c.b == sphere; })) ++r.contactSteps;
+        if (std::any_of(contacts.begin(), contacts.end(), [&](const collision::Contact& c) { return c.entity1 == sphere || c.entity2 == sphere; })) ++r.contactSteps;
     }
 
     for (auto e : engine.ecs().view<C_BodyIndex>()) r.positions.push_back(engine.ecs().get<C_Position3>(e).value);

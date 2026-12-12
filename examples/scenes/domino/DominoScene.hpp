@@ -18,8 +18,7 @@ public:
 
         // Create a ground plate (static cube via unified API)
         physics::CubeShape groundShape{Vector3r(3.0, 3.0, 0.05)};
-        physics::RigidState groundState;
-        groundState.position = Vector3r(0.0, 0.0, -0.05);
+        physics::BodyState groundState(physics::Pose(Vector3r(0.0, 0.0, -0.05)));
 
         // ground as free rigid body with constraints
         // auto ground = engine.addRigidBody(groundShape, groundState, physics::RigidProps::withDensity(100.0));
@@ -45,8 +44,8 @@ public:
         // sphere falling on the tower
         // auto sphere = engine.addRigidBody(
         //     physics::SphereShape{0.05}, 
-        //     physics::RigidState{
-        //         Vector3r(0.0, 0.0, 1.5), // position
+        //     physics::BodyState{
+        //         physics::Pose(Vector3r(0.0, 0.0, 1.5)), // position
         //         Vector3r(0.0, 0.0, -1.0), // linear velocity
         //         Vector3r(5.0, 0.0, 0.0)}, // angular velocity
         //     physics::RigidProps::withDensity(19250.0)
@@ -55,8 +54,8 @@ public:
         // sphere crashing the tower
         // auto sphere = engine.addRigidBody(
         //     physics::SphereShape{0.05}, 
-        //     physics::RigidState{
-        //         Vector3r(0.3, 0.0, 0.1), // position
+        //     physics::BodyState{
+        //         physics::Pose(Vector3r(0.3, 0.0, 0.1)), // position
         //         Vector3r(-5.0, 0.0, 0.0), // linear velocity
         //         Vector3r(0.0, 0.0, 0.0)}, // angular velocity
         //     physics::RigidProps::withDensity(19250.0)
@@ -126,7 +125,7 @@ private:
                 vel = Vector3r(4.0, 0.0, -1.0) * 2;
             }
 
-            physics::RigidState state; state.position = c; state.setOrientation(q); state.linearVelocity = vel; state.angularVelocity = Vector3r::Zero();
+            physics::BodyState state(physics::Pose(c, q), vel, Vector3r::Zero());
             physics::RigidProps props; props.mass = m;
             engine.addRigidBody(shape, state, props);
 

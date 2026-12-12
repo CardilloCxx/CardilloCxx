@@ -19,19 +19,22 @@ public:
         bool operator==(const Disc& o) const { return c == o.c && n == o.n && r == o.r; }
     };
     
-    BeamHullShape(const C_Collider_BeamHull& collider, const entt::registry& reg);
+    // End cross-sections of the segment, at the left and the right node of C_BeamHull.
+    enum class End { Left, Right };
 
-    void updateRings(const C_Collider_BeamHull& collider, const entt::registry& reg);
+    BeamHullShape(const C_BeamHull& hull, const entt::registry& reg);
 
-    const std::vector<Vector3r>& ringA() const { return ringA_; }
-    const std::vector<Vector3r>& ringB() const { return ringB_; }
+    void updateRings(const C_BeamHull& hull, const entt::registry& reg);
+
+    const std::vector<Vector3r>& ringLeft() const { return m_ringLeft; }
+    const std::vector<Vector3r>& ringRight() const { return m_ringRight; }
 
     // Return the support witness on one endpoint cross-section
-    Vector3r endpointSupport(const Vector3r& dir, int endpoint) const;
+    Vector3r endpointSupport(const Vector3r& dir, End end) const;
 
     // Edge of the endpoint cross-section's support set in dir: another ring vertex within tol of the supporting plane
     // minus the support point. Zero where the support point is unique (a polygon vertex, or a disc on the lateral surface).
-    Vector3r endpointSupportEdge(const Vector3r& dir, const Vector3r& support, int endpoint, real_t tol) const;
+    Vector3r endpointSupportEdge(const Vector3r& dir, const Vector3r& support, End end, real_t tol) const;
 
     coal::NODE_TYPE getNodeType() const override { return coal::GEOM_CUSTOM; }
 
@@ -47,11 +50,11 @@ public:
     bool isEqual(const coal::CollisionGeometry& other) const override;
 
 private:
-    void recomputeLocalAABB_();
+    void recomputeLocalAABB();
 
-    bool circular_ = false;
-    std::vector<Vector3r> ringA_, ringB_;      // for arbitrary cross-sections
-    Disc discA_, discB_; 
+    bool m_circular = false;
+    std::vector<Vector3r> m_ringLeft, m_ringRight;  // for arbitrary cross-sections, inertial basis
+    Disc m_discLeft, m_discRight;
 };
 
 }  // namespace cardillo::collision

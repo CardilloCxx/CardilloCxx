@@ -4,7 +4,7 @@
 #include <cmath>
 #include <optional>
 
-#include "../../rigid_body/rigid_body.hpp"
+#include "../body_kinematics.hpp"
 #include "../constraints/constraints.hpp"
 
 namespace cardillo::physics::assembly {
@@ -121,9 +121,9 @@ BlockDiagonal PgsAssembler::DinvDiag(real_t dt, real_t theta) const {
     const auto& reg = m_dyn->system().ecs();
 
     for (const auto& constraint : m_dyn->constraintResults()) {
-        const bool addA = !RigidBody::isStatic(reg, constraint.a);
-        const bool addB = !RigidBody::isStatic(reg, constraint.b);
-        if (!addA && !addB) continue;
+        const bool add1 = !isStaticBody(reg, constraint.entity1);
+        const bool add2 = !isStaticBody(reg, constraint.entity2);
+        if (!add1 && !add2) continue;
 
         const auto& c_used = constraint.c_used;
         const int nSp = std::count(c_used.begin(), c_used.end(), true);
@@ -133,9 +133,9 @@ BlockDiagonal PgsAssembler::DinvDiag(real_t dt, real_t theta) const {
     }
 
     for (const auto& constraint : m_dyn->constraintResults()) {
-        const bool addA = !RigidBody::isStatic(reg, constraint.a);
-        const bool addB = !RigidBody::isStatic(reg, constraint.b);
-        if (!addA && !addB) continue;
+        const bool add1 = !isStaticBody(reg, constraint.entity1);
+        const bool add2 = !isStaticBody(reg, constraint.entity2);
+        if (!add1 && !add2) continue;
 
         const auto& a_used = constraint.a_used;
         const int nDa = std::count(a_used.begin(), a_used.end(), true);

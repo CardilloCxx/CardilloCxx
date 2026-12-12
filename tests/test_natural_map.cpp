@@ -163,8 +163,8 @@ void testProjectedJacobiNaturalMap(bool blockPreconditioner, real_t alpha, bool 
     cfg.pj_tol_rel = 1e-9;
 
     physics::PhysicsEngine engine(cfg);
-    engine.addStaticBody(physics::PlaneShape(Vector3r(0, 0, 1), Vector3r(0, 1, 0), 5, 5), physics::RigidState{});
-    engine.addRigidBody(physics::SphereShape(0.5), physics::RigidState(Vector3r(0, 0, 0.5 - 1e-6), Vector3r(1, 0, 0)), physics::RigidProps(1));
+    engine.addStaticBody(physics::PlaneShape(Vector3r(0, 0, 1), Vector3r(0, 1, 0), 5, 5), physics::BodyState{});
+    engine.addRigidBody(physics::SphereShape(0.5), physics::BodyState(physics::Pose(Vector3r(0, 0, 0.5 - 1e-6)), Vector3r(1, 0, 0)), physics::RigidProps(1));
     while (!engine.isFinished()) {
         engine.step();
         const auto& result = engine.lastStepResidual();
@@ -196,8 +196,8 @@ void testBlockSolverNaturalMap(config::SolverType solver, bool nesterov, const s
     cfg.pj_tol_rel = 1e-9;
 
     physics::PhysicsEngine engine(cfg);
-    engine.addStaticBody(physics::PlaneShape(Vector3r(0, 0, 1), Vector3r(0, 1, 0), 5, 5), physics::RigidState{});
-    engine.addRigidBody(physics::SphereShape(0.5), physics::RigidState(Vector3r(0, 0, 0.5 - 1e-6), Vector3r(1, 0, 0)), physics::RigidProps(1));
+    engine.addStaticBody(physics::PlaneShape(Vector3r(0, 0, 1), Vector3r(0, 1, 0), 5, 5), physics::BodyState{});
+    engine.addRigidBody(physics::SphereShape(0.5), physics::BodyState(physics::Pose(Vector3r(0, 0, 0.5 - 1e-6)), Vector3r(1, 0, 0)), physics::RigidProps(1));
     while (!engine.isFinished()) {
         engine.step();
         const auto& result = engine.lastStepResidual();
@@ -224,7 +224,7 @@ void testBilateralRowsNaturalMap(config::SolverType solver) {
     cfg.pj_tol_rel = 1e-9;
 
     physics::PhysicsEngine engine(cfg);
-    const auto anchor = engine.addStaticBody(physics::SphereShape(0.01), physics::RigidState{});
+    const auto anchor = engine.addStaticBody(physics::SphereShape(0.01), physics::BodyState{});
     const auto first = engine.addPointMass(1.0, Vector3r(1, 0, 0), Vector3r::Zero(), 0.01);
     const auto second = engine.addPointMass(2.0, Vector3r(2, 0, 0), Vector3r::Zero(), 0.01);
     engine.addLinearDistanceConstraint(anchor, first, Vector3r::Zero(), Vector3r::Zero(), std::numeric_limits<real_t>::infinity(), 0.0, 1.0);
@@ -246,8 +246,8 @@ void testFinalCheckOptions() {
     {
         config::Config cfg = ballConfig();
         physics::PhysicsEngine engine(cfg);
-        engine.addStaticBody(physics::PlaneShape(Vector3r(0, 0, 1), Vector3r(0, 1, 0), 5, 5), physics::RigidState{});
-        engine.addRigidBody(physics::SphereShape(0.5), physics::RigidState(Vector3r(0, 0, 0.5 - 1e-6)), physics::RigidProps(1));
+        engine.addStaticBody(physics::PlaneShape(Vector3r(0, 0, 1), Vector3r(0, 1, 0), 5, 5), physics::BodyState{});
+        engine.addRigidBody(physics::SphereShape(0.5), physics::BodyState(physics::Pose(Vector3r(0, 0, 0.5 - 1e-6))), physics::RigidProps(1));
         engine.step();
         check(!engine.lastStepResidual().has_value(), "final check disabled by default");
     }
@@ -257,7 +257,7 @@ void testFinalCheckOptions() {
     cfg.solver_final_check = config::FinalCheck::NaturalMap;
     cfg.collision_disable_all = true;
     physics::PhysicsEngine engine(cfg);
-    const auto anchor = engine.addStaticBody(physics::SphereShape(0.01), physics::RigidState{});
+    const auto anchor = engine.addStaticBody(physics::SphereShape(0.01), physics::BodyState{});
     const auto mass = engine.addPointMass(1.0, Vector3r(1, 0, 0), Vector3r::Zero(), 0.01);
     engine.addLinearDistanceConstraint(anchor, mass, Vector3r::Zero(), Vector3r::Zero(), std::numeric_limits<real_t>::infinity(), 0.0, 1.0);
     engine.step();

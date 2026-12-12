@@ -27,7 +27,7 @@ pose and velocity are consistent. In every Moreau step
   :math:`t_{n+\theta} = t_n + (1-\theta)\,\Delta t`, where all position-level
   measures of the step are evaluated, and
 - sets the velocity to the mean velocity over the step,
-  ``(pose(t_n + dt) - pose(t_n)) / dt`` (angular velocity in the body frame,
+  ``(pose(t_n + dt) - pose(t_n)) / dt`` (angular velocity in the body basis,
   from the relative rotation of the two orientations).
 
 The velocity enters the force laws of constraints and contacts with the driven
@@ -40,15 +40,16 @@ angular-velocity component, the rotational part is ignored.
 
 .. note::
    The pose function must be continuous with the body's pose at creation. For a
-   dynamic mesh body, the engine shifts the given ``RigidState`` to the mesh's
+   dynamic mesh body, the engine shifts the given ``BodyState`` to the mesh's
    centre of mass and rotates it into the principal axes, so the created pose
    differs from the requested one. Read the actual pose before attaching the
    trajectory and prescribe the motion relative to it:
 
    .. code-block:: cpp
 
-      const Vector3r p0 = engine.ecs().get<C_Position3>(body).value;
-      const Quaternion4r q0 = engine.ecs().get<C_Orientation>(body).value;
+      const Pose pose0 = engine.getPose(body);
+      const Vector3r p0 = pose0.position();
+      const Quaternion4r q0 = pose0.quaternion();
       engine.makeStatic(body);
       engine.addTrajectory(body, [p0, q0](real_t t) -> TrajectoryPose {
           return {p0, q0 * Quaternion4r(Eigen::AngleAxis<real_t>(1.5 * t, Vector3r::UnitX()))};
@@ -82,12 +83,12 @@ Conveyor belts: surface velocity
 --------------------------------
 
 A belt conveyor does not move its geometry; only the belt surface moves. Model it
-as a static body with a prescribed surface velocity (in body coordinates):
+as a static body with a prescribed surface velocity (in the body basis):
 
 .. code-block:: cpp
 
    auto belt = engine.addStaticBody(physics::CubeShape(Vector3r(2.0, 0.4, 0.05)),
-                                    physics::RigidState(Vector3r(0, 0, -0.05)));
+                                    physics::BodyState(physics::Pose(Vector3r(0, 0, -0.05))));
    engine.setSurfaceVelocity(belt, Vector3r(-2.2, 0, 0));
 
 The surface velocity only enters the contact laws: it is added to the relative

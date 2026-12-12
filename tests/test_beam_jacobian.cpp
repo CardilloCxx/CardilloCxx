@@ -12,25 +12,24 @@
 
 #include <cardillo/physics/api/physics_engine.hpp>
 #include <cardillo/physics/constraints/constraints.hpp>
-#include <cardillo/rigid_body/rigid_body.hpp>
+#include <cardillo/physics/body_kinematics.hpp>
 
 using namespace cardillo;
 using namespace cardillo::physics;
 
 namespace {
 
-struct Pose {
+struct TestPose {
     Vector3r r;
     Quaternion4r q;
 };
 
-void setPose(entt::registry& reg, entt::entity e, const Pose& p) {
+void setPose(entt::registry& reg, entt::entity e, const TestPose& p) {
     reg.get<C_Position3>(e).value = p.r;
     reg.get<C_Orientation>(e).setValue(p.q);
-    RigidBody::updateState(reg, e);
 }
 
-Pose drift(const Pose& p, const Vector3r& v, const Vector3r& w, real_t s) {
+TestPose drift(const TestPose& p, const Vector3r& v, const Vector3r& w, real_t s) {
     const real_t a = w.norm() * s;
     const Quaternion4r dq = (a != 0) ? Quaternion4r(Eigen::AngleAxis<real_t>(a, w.normalized())) : Quaternion4r::Identity();
     return {p.r + s * v, (p.q * dq).normalized()};
@@ -50,13 +49,13 @@ real_t jacobianDeviation(real_t spread, std::mt19937& rng, real_t& phi) {
     std::normal_distribution<real_t> n(0, 1);
     const Quaternion4r qa = Quaternion4r(n(rng), n(rng), n(rng), n(rng)).normalized();
     const Quaternion4r qb = (qa * Quaternion4r(Eigen::AngleAxis<real_t>(spread, randomVector(rng).normalized()))).normalized();
-    const Pose a0{randomVector(rng), qa};
-    const Pose b0{a0.r + qa * Vector3r(0.1, 0.01, -0.02), qb};
+    const TestPose a0{randomVector(rng), qa};
+    const TestPose b0{a0.r + qa * Vector3r(0.1, 0.01, -0.02), qb};
 
     RigidProps props;
     props.mass = 1.0;
-    const auto A = engine.addRigidBody(CubeShape(Vector3r(0.05, 0.01, 0.01)), RigidState{a0.r, a0.q}, props);
-    const auto B = engine.addRigidBody(CubeShape(Vector3r(0.05, 0.01, 0.01)), RigidState{b0.r, b0.q}, props);
+    const auto A = engine.addRigidBody(CubeShape(Vector3r(0.05, 0.01, 0.01)), BodyState{Pose(a0.r, a0.q)}, props);
+    const auto B = engine.addRigidBody(CubeShape(Vector3r(0.05, 0.01, 0.01)), BodyState{Pose(b0.r, b0.q)}, props);
     setPose(reg, A, a0);
     setPose(reg, B, b0);
     BeamSpringParams springs = BeamSpringParams::fromMaterial(2e11, 0.3);
@@ -64,8 +63,8 @@ real_t jacobianDeviation(real_t spread, std::mt19937& rng, real_t& phi) {
     auto& c = *engine.world().constraintPatterns()[idx];
 
     // Evaluate at a configuration away from the reference (as during a simulation).
-    const Pose a1 = drift(a0, randomVector(rng, 0.01), randomVector(rng, 0.2 * spread), 1.0);
-    const Pose b1 = drift(b0, randomVector(rng, 0.01), randomVector(rng, 0.2 * spread), 1.0);
+    const TestPose a1 = drift(a0, randomVector(rng, 0.01), randomVector(rng, 0.2 * spread), 1.0);
+    const TestPose b1 = drift(b0, randomVector(rng, 0.01), randomVector(rng, 0.2 * spread), 1.0);
     phi = 2 * std::acos(std::min((real_t)1, std::abs(a1.q.dot(b1.q))));
     const Vector3r va = randomVector(rng), wa = randomVector(rng), vb = randomVector(rng), wb = randomVector(rng);
     const real_t eps = 1e-6;
@@ -81,7 +80,7 @@ real_t jacobianDeviation(real_t spread, std::mt19937& rng, real_t& phi) {
     Vector6r ua, ub;
     ua << va, wa;
     ub << vb, wb;
-    const VectorXr Wu = res.WgA.transpose() * ua + res.WgB.transpose() * ub;
+    const VectorXr Wu = res.Wg1.transpose() * ua + res.Wg2.transpose() * ub;
     const VectorXr fd = (gp - gm) / (2 * eps);
     return (fd - Wu).cwiseAbs().maxCoeff() / std::max((real_t)1, fd.cwiseAbs().maxCoeff());
 }

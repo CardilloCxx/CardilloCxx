@@ -80,7 +80,7 @@ int runExample(int argc, char** argv) {
         for (auto e : view) {
             ++numBodies;
             totalKE += engine.getKineticEnergy(e);
-            posNormSum += engine.getPosition(e).norm();
+            posNormSum += engine.getPose(e).position().norm();
         }
         std::cerr << std::setprecision(15) << "[STATE-DUMP] t=" << t << " numBodies=" << numBodies << " totalKE=" << totalKE << " posNormSum=" << posNormSum << " maxConstraintViolation=" << maxViolationOverRun
                   << " finalConstraintViolation=" << detail::maxPerfectConstraintViolation(engine) << std::endl;

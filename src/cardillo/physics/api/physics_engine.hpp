@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "../../config/config.hpp"
+#include "../body_kinematics.hpp"
 #include "../assets/body_factory.hpp"
 #include "../constraints/constraint_factory.hpp"
 #include "../solver/natural_map.hpp"
@@ -56,11 +57,17 @@ class CARDILLO_API PhysicsEngine {
     /// Rebuild the owned world, collision manager, timings, and pipeline from a config.
     void initFromConfig(const config::Config& cfg);
 
-    /// Create a dynamic rigid body and return its entity.
-    inline entt::entity addRigidBody(const RigidShape& shape, const RigidState& state, const RigidProps& props) { return BodyFactory::addRigidBody(*m_world, shape, state, props); }
+    /// Create a dynamic rigid body in the initial @p state and return its entity. For a mesh body the state is
+    /// that of the mesh file's frame; the body itself lives in the principal-axes frame of the mesh.
+    inline entt::entity addRigidBody(const RigidShape& shape, const BodyState& state, const RigidProps& props) { return BodyFactory::addRigidBody(*m_world, shape, state, props); }
 
     /// Create a static rigid body and return its entity.
-    inline entt::entity addStaticBody(const RigidShape& shape, const RigidState& state) { return BodyFactory::addStaticBody(*m_world, shape, state); }
+    inline entt::entity addStaticBody(const RigidShape& shape, const BodyState& state) { return BodyFactory::addStaticBody(*m_world, shape, state); }
+
+    /// Initial state for a body placed relative to the current state of the body @p reference and moving
+    /// rigidly with it: @p relative gives R_r_RC of its center of mass C and its orientation q_RB in the
+    /// reference frame R (center of mass and body basis of the reference).
+    BodyState stateRelativeTo(entt::entity reference, const Pose& relative) const { return physics::stateRelativeTo(getBodyState(reference), relative); }
 
     /// Create a point mass with an optional visual radius.
     inline entt::entity addPointMass(real_t mass, const Vector3r& x0, const Vector3r& v0, real_t radius = (real_t)0.05) { return BodyFactory::addPointMass(*m_world, mass, x0, v0, radius); }
@@ -74,13 +81,13 @@ class CARDILLO_API PhysicsEngine {
 
     /// Sample a spline into a beam chain and return the root and tip entities.
     inline std::pair<entt::entity, entt::entity> createBeam(const misc::SplinePattern& spline, const BeamCrossSection& section, const BeamSpringParams& springs,
-                                                            const RigidState& stateDefaults, const RigidProps& propsDefaults, size_t segments, BeamColliderMode colliderMode = BeamColliderMode::RigidBodyPrimitive) {
+                                                            const BodyState& stateDefaults, const RigidProps& propsDefaults, size_t segments, BeamColliderMode colliderMode = BeamColliderMode::RigidBodyPrimitive) {
         return BodyFactory::createBeam(*m_world, spline, section, springs, stateDefaults, propsDefaults, segments, m_collision_mgr.get(), colliderMode);
     }
 
     /// Create several beams from a list of spline patterns.
     inline std::pair<entt::entity, entt::entity> createBeams(const std::vector<const misc::SplinePattern*>& splines, const BeamCrossSection& section, const BeamSpringParams& springs,
-                                                             const RigidState& stateDefaults, const RigidProps& propsDefaults, size_t segments, BeamColliderMode colliderMode = BeamColliderMode::RigidBodyPrimitive) {
+                                                             const BodyState& stateDefaults, const RigidProps& propsDefaults, size_t segments, BeamColliderMode colliderMode = BeamColliderMode::RigidBodyPrimitive) {
         return BodyFactory::createBeams(*m_world, splines, section, springs, stateDefaults, propsDefaults, segments, m_collision_mgr.get(), colliderMode);
     }
 
@@ -89,42 +96,43 @@ class CARDILLO_API PhysicsEngine {
     /// Time step size of step() (sim.dt).
     real_t timeStep() const { return m_cfg.sim_dt; }
 
-    /// Add a linear distance constraint between two entities.
-    inline size_t addLinearDistanceConstraint(entt::entity a, entt::entity b, const Vector3r& rA_local = Vector3r::Zero(), const Vector3r& rB_local = Vector3r::Zero(),
+    /// Add a linear distance constraint between the points P1 of body 1 and P2 of body 2, given relative to
+    /// the centers of mass in the body bases (B1_r_C1P1, B2_r_C2P2).
+    inline size_t addLinearDistanceConstraint(entt::entity e1, entt::entity e2, const Vector3r& B1_r_C1P1 = Vector3r::Zero(), const Vector3r& B2_r_C2P2 = Vector3r::Zero(),
                                               real_t stiffness = std::numeric_limits<real_t>::infinity(), real_t damping = (real_t)0, real_t targetDistance = (real_t)-1.0) {
-        return ConstraintFactory::addLinearDistanceConstraint(*m_world, a, b, rA_local, rB_local, stiffness, damping, targetDistance);
+        return ConstraintFactory::addLinearDistanceConstraint(*m_world, e1, e2, B1_r_C1P1, B2_r_C2P2, stiffness, damping, targetDistance);
     }
 
-    /// Constrain two entities to the same rigid frame.
-    inline size_t addRigidConstraint(entt::entity a, entt::entity b = entt::null) { return ConstraintFactory::addRigidConstraint(*m_world, a, b); }
+    /// Constrain two entities to the same rigid frame (joint frame at the center of mass of body 1, inertial basis).
+    inline size_t addRigidConstraint(entt::entity e1, entt::entity e2 = entt::null) { return ConstraintFactory::addRigidConstraint(*m_world, e1, e2); }
 
     /// Add a six-DOF translation/rotation joint with configurable stiffness and damping.
-    inline size_t addTranslationRotationConstraint(entt::entity a, entt::entity b, const JointFrame& frame, const Vector3r& K_trans = Vector3r::Constant(std::numeric_limits<real_t>::infinity()),
+    inline size_t addTranslationRotationConstraint(entt::entity e1, entt::entity e2, const JointFrame& frame, const Vector3r& K_trans = Vector3r::Constant(std::numeric_limits<real_t>::infinity()),
                                                    const Vector3r& D_trans = Vector3r::Zero(), const Vector3r& K_rot = Vector3r::Zero(), const Vector3r& D_rot = Vector3r::Zero()) {
-        return ConstraintFactory::addTranslationRotationConstraint(*m_world, a, b, frame, K_trans, D_trans, K_rot, D_rot);
+        return ConstraintFactory::addTranslationRotationConstraint(*m_world, e1, e2, frame, K_trans, D_trans, K_rot, D_rot);
     }
 
     /// Constrain only translation while leaving rotation free.
-    inline size_t addTranslationalConstraint(entt::entity a, entt::entity b, const JointFrame& frame, const Vector3r& K_trans = Vector3r::Constant(std::numeric_limits<real_t>::infinity()),
+    inline size_t addTranslationalConstraint(entt::entity e1, entt::entity e2, const JointFrame& frame, const Vector3r& K_trans = Vector3r::Constant(std::numeric_limits<real_t>::infinity()),
                                              const Vector3r& D_trans = Vector3r::Zero()) {
-        return ConstraintFactory::addTranslationalConstraint(*m_world, a, b, frame, K_trans, D_trans);
+        return ConstraintFactory::addTranslationalConstraint(*m_world, e1, e2, frame, K_trans, D_trans);
     }
 
     /// Constrain only rotation while leaving translation free.
-    inline size_t addRotationConstraint(entt::entity a, entt::entity b, const JointFrame& frame, const Vector3r& K_rot = Vector3r::Constant(std::numeric_limits<real_t>::infinity()),
+    inline size_t addRotationConstraint(entt::entity e1, entt::entity e2, const JointFrame& frame, const Vector3r& K_rot = Vector3r::Constant(std::numeric_limits<real_t>::infinity()),
                                         const Vector3r& D_rot = Vector3r::Zero()) {
-        return ConstraintFactory::addRotationConstraint(*m_world, a, b, frame, K_rot, D_rot);
+        return ConstraintFactory::addRotationConstraint(*m_world, e1, e2, frame, K_rot, D_rot);
     }
 
     /// Add a hinge joint with a single rotational axis and optional translational stiffness.
-    inline size_t addHingeConstraint(entt::entity a, entt::entity b, const JointFrame& frame, real_t K_axis = (real_t)0, real_t D_axis = (real_t)0,
+    inline size_t addHingeConstraint(entt::entity e1, entt::entity e2, const JointFrame& frame, real_t K_axis = (real_t)0, real_t D_axis = (real_t)0,
                                      const Vector3r& K_trans = Vector3r::Constant(std::numeric_limits<real_t>::infinity()), const Vector3r& D_trans = Vector3r::Zero()) {
-        return ConstraintFactory::addHingeConstraint(*m_world, a, b, frame, K_axis, D_axis, K_trans, D_trans);
+        return ConstraintFactory::addHingeConstraint(*m_world, e1, e2, frame, K_axis, D_axis, K_trans, D_trans);
     }
 
     /// Add a beam constraint between two beam segment entities.
-    inline size_t addBeamConstraint(entt::entity a, entt::entity b, const BeamSpringParams& springs, const BeamCrossSection& section) {
-        return ConstraintFactory::addBeamConstraint(*m_world, a, b, springs, section);
+    inline size_t addBeamConstraint(entt::entity e1, entt::entity e2, const BeamSpringParams& springs, const BeamCrossSection& section) {
+        return ConstraintFactory::addBeamConstraint(*m_world, e1, e2, springs, section);
     }
 
     /// Set the scalar target velocity for a constraint pattern.
@@ -141,42 +149,49 @@ class CARDILLO_API PhysicsEngine {
 
     /// Disable collision checks between two bodies. For a node of a beam with hull colliders
     /// (BeamColliderMode::InterSegmentHull) this covers both segments at the node.
-    void disableCollisionBetween(entt::entity a, entt::entity b);
+    void disableCollisionBetween(entt::entity e1, entt::entity e2);
     /// Convert a dynamic entity into a static one.
     void makeStatic(entt::entity e) { m_world->makeStatic(e); }
 
     /// Query the mass matrix for an entity.
     MatrixXXr getMass(entt::entity e) const { return m_world->getMass(e); }
-    /// Query the body-frame inertia diagonal for an entity.
+    /// Query the inertia diagonal (body basis) for an entity.
     Vector3r getInertiaDiag(entt::entity e) const { return m_world->getInertiaDiag(e); }
-    /// Query the generalized position vector for an entity.
-    VectorXr getPosition(entt::entity e) const { return m_world->getPosition(e); }
-    /// Query the linear velocity vector for an entity.
-    VectorXr getLinearVelocity(entt::entity e) const { return m_world->getVelocity(e).head<3>(); }
-    /// Query the angular velocity vector for an entity.
-    VectorXr getAngularVelocity(entt::entity e) const { return m_world->getVelocity(e).tail<3>(); }
+    /// Pose of an entity: position I_r_OC of its center of mass and orientation (quaternion q_IB,
+    /// transformation matrix A_IB); point masses have the identity orientation.
+    Pose getPose(entt::entity e) const { return readPose(m_world->ecs(), e); }
+    /// Kinematic state of an entity: pose, velocity of the center of mass and angular velocity.
+    BodyState getBodyState(entt::entity e) const { return readBodyState(m_world->ecs(), e); }
+    /// Velocity of the center of mass of an entity, in the requested basis.
+    Vector3r getLinearVelocity(entt::entity e, Basis basis) const { return getBodyState(e).linearVelocity(basis); }
+    /// Angular velocity of an entity (of its body basis relative to the inertial basis), in the requested basis.
+    Vector3r getAngularVelocity(entt::entity e, Basis basis) const { return getBodyState(e).angularVelocity(basis); }
     /// Query the kinetic energy for an entity.
     real_t getKineticEnergy(entt::entity e) const { return m_world->getKineticEnergy(e); }
     /// Query whether an entity is static (has no mass or is explicitly marked as static).
-    bool isStatic(entt::entity e) const { return RigidBody::isStatic(m_world->ecs(), e); }
+    bool isStatic(entt::entity e) const { return isStaticBody(m_world->ecs(), e); }
 
-    /// Apply a world-space force and torque to an entity.
-    void applyForce(entt::entity e, const Vector3r& f, const Vector3r& tau) { m_world->applyForce(e, f, tau); }
-    /// Apply a pure world-space torque to an entity.
-    void applyInertialTorque(entt::entity e, const Vector3r& tau) { m_world->applyInertialTorque(e, tau); }
-    /// Apply a world-space force at a local point on the entity, optionally with an additional torque.
-    void applyForceAt(entt::entity e, const Vector3r& f, const Vector3r& r_local, const Vector3r& tau = Vector3r::Zero());
+    /// Apply a force given in the basis @p basis (I_force or B_force) at the center of mass of an entity.
+    /// Loads accumulate until the next step and are cleared after it.
+    void applyForce(entt::entity e, const Vector3r& force, Basis basis) {
+        m_world->applyForce(e, basis == Basis::Inertial ? force : getPose(e).bodyVectorToInertial(force));
+    }
+    /// Apply a force I_force (inertial basis) at the body-fixed point P given by B_r_CP (relative to the
+    /// center of mass, body basis): the force at the center of mass plus the moment I_r_CP x I_force.
+    void applyForceAt(entt::entity e, const Vector3r& I_force, const Vector3r& B_r_CP);
+    /// Apply a moment given in the basis @p basis (B_moment or I_moment) to an entity.
+    void applyMoment(entt::entity e, const Vector3r& moment, Basis basis) {
+        m_world->applyMoment(e, basis == Basis::Body ? moment : getPose(e).inertialVectorToBody(moment));
+    }
 
-    /// Set the position of an entity.
+    /// Set the position (inertial basis) of an entity.
     void setPosition(entt::entity e, const Vector3r& p) { m_world->setPosition(e, p); }
-    /// Set the orientation of an entity.
+    /// Set the orientation (unit quaternion of the transformation matrix A_IB, body basis to inertial basis) of an entity.
     void setOrientation(entt::entity e, const Quaternion4r& q) { m_world->setOrientation(e, q); }
-    /// Set the linear velocity of an entity.
+    /// Set the linear velocity (inertial basis) of an entity.
     void setLinearVelocity(entt::entity e, const Vector3r& v) { m_world->setLinearVelocity(e, v); }
-    /// Set the angular velocity of an entity.
+    /// Set the angular velocity (body basis) of an entity.
     void setAngularVelocity(entt::entity e, const Vector3r& w) { m_world->setAngularVelocity(e, w); }
-    /// Set velocity directly by force-like state input.
-    void setVelocityByForce(entt::entity e, const Vector3r& v, const Vector3r& w) { m_world->setVelocityByForce(e, v, w); }
     /// Drive an entity kinematically by a prescribed pose (position, orientation) as a function of
     /// time. The entity is made static; its velocity is derived from the pose function in every step.
     void addTrajectory(entt::entity e, std::function<TrajectoryPose(real_t)> positionFunc) { m_world->setTrajectory(e, std::move(positionFunc)); }
@@ -206,7 +221,7 @@ class CARDILLO_API PhysicsEngine {
     /// Attach a tracking label to an entity for output.
     void track(entt::entity e, const std::string& name) { m_world->track(e, name); }
     /// Prescribe the velocity of the material points of a body's surface relative to the body, in
-    /// body coordinates (e.g. a conveyor belt: static geometry, moving belt surface). It enters the
+    /// the body basis (e.g. a conveyor belt: static geometry, moving belt surface). It enters the
     /// contact laws only, projected onto the contact tangent plane (friction).
     void setSurfaceVelocity(entt::entity e, const Vector3r& v_body) { m_world->setSurfaceVelocity(e, v_body); }
     /// Configuration the engine was initialized with (e.g. scene parameters, see Config::sceneParam()).

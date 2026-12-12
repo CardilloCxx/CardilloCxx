@@ -23,7 +23,7 @@ public:
         Vector3r angularVeloctiy = Vector3r::Zero();
     const real_t belt_halfLength = 5.0;
     physics::CubeShape beltShape{Vector3r(belt_halfLength, 0.5, 0.1)};
-    physics::RigidState beltState; beltState.position = m_position; beltState.setOrientation(orientation); beltState.linearVelocity = linearVelocity; beltState.angularVelocity = angularVeloctiy;
+    physics::BodyState beltState(physics::Pose(m_position, orientation), linearVelocity, angularVeloctiy);
     physics::RigidProps beltProps; beltProps.mass = mass;
     m_treatmill_entity = engine.addRigidBody(beltShape, beltState, beltProps);
 
@@ -35,11 +35,11 @@ public:
         const real_t wallYoff = beltHalfY + wallThick; // place just outside belt width
         {
             physics::CubeShape wallShape{Vector3r(beltHalfX, wallThick, wallHalfZ)};
-            engine.addStaticBody(wallShape, physics::RigidState(Vector3r(m_position.x(), -wallYoff, wallHalfZ)));
+            engine.addStaticBody(wallShape, physics::BodyState(physics::Pose(Vector3r(m_position.x(), -wallYoff, wallHalfZ))));
         }
         {
             physics::CubeShape wallShape{Vector3r(beltHalfX, wallThick, wallHalfZ)};
-            engine.addStaticBody(wallShape, physics::RigidState(Vector3r(m_position.x(), +wallYoff, wallHalfZ)));
+            engine.addStaticBody(wallShape, physics::BodyState(physics::Pose(Vector3r(m_position.x(), +wallYoff, wallHalfZ))));
         }
 
         // Drop box at the end of the conveyor
@@ -54,26 +54,26 @@ public:
         // Floor
         {
             physics::CubeShape floorShape{Vector3r(boxHalfX, boxHalfY, boxFloorHalfZ)};
-            engine.addStaticBody(floorShape, physics::RigidState(Vector3r(boxCenter.x(), boxCenter.y(), boxFloorZ)));
+            engine.addStaticBody(floorShape, physics::BodyState(physics::Pose(Vector3r(boxCenter.x(), boxCenter.y(), boxFloorZ))));
         }
         // Back wall
         {
             physics::CubeShape backShape{Vector3r(boxWallT, boxHalfY, 2 * boxWallHalfZ)};
-            engine.addStaticBody(backShape, physics::RigidState(Vector3r(boxCenter.x() + boxHalfX + boxWallT, boxCenter.y(), boxCenter.z() + 2 * boxWallHalfZ)));
+            engine.addStaticBody(backShape, physics::BodyState(physics::Pose(Vector3r(boxCenter.x() + boxHalfX + boxWallT, boxCenter.y(), boxCenter.z() + 2 * boxWallHalfZ))));
         }
         // Front wall
         {
             physics::CubeShape frontShape{Vector3r(boxWallT, boxHalfY, boxWallHalfZ)};
-            engine.addStaticBody(frontShape, physics::RigidState(Vector3r(boxCenter.x() - (boxHalfX + boxWallT), boxCenter.y(), boxCenter.z() + boxWallHalfZ)));
+            engine.addStaticBody(frontShape, physics::BodyState(physics::Pose(Vector3r(boxCenter.x() - (boxHalfX + boxWallT), boxCenter.y(), boxCenter.z() + boxWallHalfZ))));
         }
         // Side walls
         {
             physics::CubeShape sideLShape{Vector3r(boxHalfX + boxWallT, boxWallT, boxWallHalfZ)};
-            engine.addStaticBody(sideLShape, physics::RigidState(Vector3r(boxCenter.x(), boxCenter.y() - (boxHalfY + boxWallT), boxCenter.z() + boxWallHalfZ)));
+            engine.addStaticBody(sideLShape, physics::BodyState(physics::Pose(Vector3r(boxCenter.x(), boxCenter.y() - (boxHalfY + boxWallT), boxCenter.z() + boxWallHalfZ))));
         }
         {
             physics::CubeShape sideRShape{Vector3r(boxHalfX + boxWallT, boxWallT, boxWallHalfZ)};
-            engine.addStaticBody(sideRShape, physics::RigidState(Vector3r(boxCenter.x(), boxCenter.y() + (boxHalfY + boxWallT), boxCenter.z() + boxWallHalfZ)));
+            engine.addStaticBody(sideRShape, physics::BodyState(physics::Pose(Vector3r(boxCenter.x(), boxCenter.y() + (boxHalfY + boxWallT), boxCenter.z() + boxWallHalfZ))));
         }
     }
 
@@ -89,7 +89,7 @@ public:
             Vector3r linearVelocity = Vector3r::Zero();
             Vector3r angularVelocity = Vector3r::Zero();
             physics::CubeShape parcelShape{0.1 * (Vector3r::Random() + Vector3r::Constant(1.2)) / 2.2};
-            physics::RigidState st; st.position = position; st.setOrientation(orientation); st.linearVelocity = linearVelocity; st.angularVelocity = angularVelocity; physics::RigidProps pr; pr.mass = mass; engine.addRigidBody(parcelShape, st, pr);
+            physics::BodyState st(physics::Pose(position, orientation), linearVelocity, angularVelocity); physics::RigidProps pr; pr.mass = mass; engine.addRigidBody(parcelShape, st, pr);
         }
     }
 

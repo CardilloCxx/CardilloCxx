@@ -3,7 +3,7 @@
 #include "../config/config.hpp"
 #include "../misc/timings/TimingManager.hpp"
 #include "../physics/world.hpp"
-#include "../rigid_body/transformations.hpp"
+#include "../physics/body_kinematics.hpp"
 #include "coal_types.hpp"  // compile-time check: real_t/Vector3r equal Coal's scalar/vector types
 #include "types.hpp"
 
@@ -30,12 +30,12 @@ namespace cardillo::collision {
 
 CollisionCoal::CollisionCoal(World& world, misc::TimingManager* timings, config::Config& cfg)
     : m_world(&world), m_timings(timings), m_cfg(cfg), m_contactTracker(cfg, timings) {
-    ensureBroadphaseFromConfig_();
+    ensureBroadphaseFromConfig();
 }
 CollisionCoal::~CollisionCoal() = default;
 
 namespace {
-// Beam hull geometry (end-cross-section rings/discs) is stored directly in world coordinates, so its
+// Beam hull geometry (end-cross-section rings/discs) is stored directly in the inertial basis, so its
 // collision object must always carry the identity transform, exactly like halfspaces do.
 inline coal::Transform3s identityTf() {
     coal::Transform3s X;
@@ -52,16 +52,16 @@ inline coal::Transform3s makeTfFromEcs(const entt::registry& reg, entt::entity e
     if (reg.any_of<C_Orientation>(e)) q = reg.get<C_Orientation>(e).value;
     if (reg.any_of<C_Collider_Cube>(e)) {
         const auto& cb = reg.get<C_Collider_Cube>(e);
-        // Apply local cube orientation on top of body orientation
-        q = q * cb.q;
-        x += q * cb.center;  // center expressed in cube-local frame
+        // Box basis S on top of the body basis: q_IS = q_IB q_BS; the center is given in the box basis
+        q = q * cb.q_BS;
+        x += q * cb.S_r_CS;
     } else if (reg.any_of<C_Collider_Capsule>(e)) {
-        q = q * Quaternion4r(reg.get<C_Collider_Capsule>(e).localRotation);
+        q = q * Quaternion4r(reg.get<C_Collider_Capsule>(e).A_BS);
     } else if (reg.any_of<C_Cube>(e)) {
-        // If only visual cube exists, still honor its center/q
+        // If only visual cube exists, still honor its center and orientation
         const auto& cb = reg.get<C_Cube>(e);
-        q = q * cb.q;
-        x += q * cb.center;
+        q = q * cb.q_BS;
+        x += q * cb.S_r_CS;
     }
     q.normalize();
     X.setTranslation(x);
@@ -84,7 +84,7 @@ static inline void dedupeContactsForPair(ContactList& list, real_t minDist) {
         const Contact& c = list[idx[k]];
         bool tooClose = false;
         for (const auto& sel : kept) {
-            const Vector3r d = c.point - sel.point;
+            const Vector3r d = c.I_r_OP - sel.I_r_OP;
             if (d.squaredNorm() <= min2) {
                 tooClose = true;
                 break;
@@ -95,37 +95,38 @@ static inline void dedupeContactsForPair(ContactList& list, real_t minDist) {
     list.swap(kept);
 }
 
-// Helper to populate a Contact from world data and entities
-static inline real_t combineFrictionMu(const entt::registry& reg, entt::entity a, entt::entity b, const std::string& method) {
+// Helper to populate a Contact from inertial-basis data and entities
+static inline real_t combineFrictionMu(const entt::registry& reg, entt::entity e1, entt::entity e2, const std::string& method) {
     auto getMu = [&](entt::entity e) -> real_t {
         if (reg.any_of<C_Friction>(e)) {
             return std::max<real_t>((real_t)0, reg.get<C_Friction>(e).mu);
         }
         return (real_t)0;
     };
-    const real_t muA = getMu(a);
-    const real_t muB = getMu(b);
-    if (method == "arith") return (muA + muB) * (real_t)0.5;
-    if (method == "geom") return (real_t)std::sqrt(std::max<real_t>((real_t)0, muA * muB));
-    return std::min(muA, muB);  // default: min
+    const real_t mu1 = getMu(e1);
+    const real_t mu2 = getMu(e2);
+    if (method == "arith") return (mu1 + mu2) * (real_t)0.5;
+    if (method == "geom") return (real_t)std::sqrt(std::max<real_t>((real_t)0, mu1 * mu2));
+    return std::min(mu1, mu2);  // default: min
 }
 
-// Helper to populate a Contact from world data and entities. Takes the bodies' RigidState and
+// Helper to populate a Contact from inertial-basis data and entities. Takes the bodies' poses and
 // combined friction coefficient as inputs rather than recomputing them -- both depend only on the
-// (ea, eb) pair, not on the specific contact point, so callers compute them once per pair and
+// (e1, e2) pair, not on the specific contact point, so callers compute them once per pair and
 // reuse across every point in a multi-point manifold (see appendContactsAndManifoldsForPair below).
-inline Contact makeContact(entt::entity ea, entt::entity eb, const RigidBody::RigidState& stateA, const RigidBody::RigidState& stateB, real_t friction_mu, Vector3r p1W,
-                            Vector3r p2W, Vector3r nN, real_t depth) {
+// I_r_OP1, I_r_OP2: closest points on body 1 and body 2; I_n: normal from body 1 to body 2.
+inline Contact makeContact(entt::entity e1, entt::entity e2, const physics::Pose& pose1, const physics::Pose& pose2, real_t friction_mu, Vector3r I_r_OP1,
+                            Vector3r I_r_OP2, Vector3r I_n, real_t depth) {
     Contact c{};
-    c.a = ea;
-    c.b = eb;
+    c.entity1 = e1;
+    c.entity2 = e2;
 
     // Same class of bug as the normal below, hitting the nearest/patch points instead: COAL can
     // return a non-finite point for one (or both) sides of an exactly-touching/coincident pair.
     // Sanitize before anything derives from them, including the attachment points that feed the
     // angular rows of the contact Jacobian for 6-DOF bodies.
-    if (!p1W.allFinite()) p1W = p2W.allFinite() ? p2W : stateA.position;
-    if (!p2W.allFinite()) p2W = p1W.allFinite() ? p1W : stateB.position;
+    if (!I_r_OP1.allFinite()) I_r_OP1 = I_r_OP2.allFinite() ? I_r_OP2 : pose1.position();
+    if (!I_r_OP2.allFinite()) I_r_OP2 = I_r_OP1.allFinite() ? I_r_OP1 : pose2.position();
 
     // Normalize normal and construct stable tangent frame. `nlen > 0` alone is not a sufficient
     // guard: for two primitives that are exactly touching or exactly coincident (e.g. a chain of
@@ -135,82 +136,81 @@ inline Contact makeContact(entt::entity ea, entt::entity eb, const RigidBody::Ri
     // the whole contact (and from there into the solver's rhs/Delassus blocks). Explicitly check
     // finiteness and fall back, in order, to the point-separation direction, then the direction
     // between body centers, then an arbitrary axis -- never leave a non-finite normal in `c`.
-    real_t nlen = nN.norm();
+    real_t nlen = I_n.norm();
     if (nlen > (real_t)0 && std::isfinite(nlen)) {
-        nN /= nlen;
+        I_n /= nlen;
     } else {
-        Vector3r fallback = p2W - p1W;
+        Vector3r fallback = I_r_OP2 - I_r_OP1;
         real_t flen = fallback.norm();
         if (!(flen > (real_t)0) || !std::isfinite(flen)) {
-            fallback = stateB.position - stateA.position;
+            fallback = pose2.position() - pose1.position();
             flen = fallback.norm();
         }
-        nN = (flen > (real_t)0 && std::isfinite(flen)) ? (fallback / flen) : Vector3r(0, 0, 1);
+        I_n = (flen > (real_t)0 && std::isfinite(flen)) ? (fallback / flen) : Vector3r(0, 0, 1);
     }
 
-    c.normal = nN;  // convention: from A -> B
-    collision::tangentFrameFromNormal(nN, c.tangent1, c.tangent2);
-    c.point = (p1W + p2W) * (real_t)0.5;
+    c.I_n = I_n;  // convention: from body 1 to body 2
+    collision::tangentFrameFromNormal(I_n, c.I_t1, c.I_t2);
+    c.I_r_OP = (I_r_OP1 + I_r_OP2) * (real_t)0.5;
     c.penetration = std::max<real_t>(0.0, -depth);  // depth: Coal's signed distance, < 0 when overlapping
-    const RigidBody::RigidState inertial{}; // default ctro => identity
-    const Vector3r pointA_body = transform::point(c.point, inertial, stateA);
-    const Vector3r pointB_body = transform::point(c.point, inertial, stateB);
-    c.sideA.count = 1;
-    c.sideA.attachments[0] = ContactAttachment{ea, (real_t)1, pointA_body};
-    c.sideB.count = 1;
-    c.sideB.attachments[0] = ContactAttachment{eb, (real_t)1, pointB_body};
+    c.side1.count = 1;
+    c.side1.attachments[0] = ContactAttachment{e1, (real_t)1, pose1.inertialPointToBody(c.I_r_OP)};
+    c.side2.count = 1;
+    c.side2.attachments[0] = ContactAttachment{e2, (real_t)1, pose2.inertialPointToBody(c.I_r_OP)};
     c.friction_mu = friction_mu;
     return c;
 }
 
-// Attach a beam-hull contact to the beam's two end nodes. A lateral contact point lies on a generator
-// P = (1 - λ) p_A + λ p_B of the hull between points p_A, p_B of the cross-sections' support sets in the outward
-// normal. These are material points of the nodes, and the normal part of (1 - λ) v_A(p_A) + λ v_B(p_B) is the
-// normal velocity of the hull surface at P (its tangential part defines the sliding velocity). The support function
-// gives one point a, b per cross-section; where a polygon's support set is an edge (another ring vertex within tol),
-// λ is measured across that edge, and the part of P - ((1 - λ) a + λ b) along it moves only the points on support
-// edges. The rest, the offset of P along the normal, is added to both points. A cross-section reaching further out
-// by more than tol carries an end-face contact alone.
-inline void populateBeamHullSide(ContactSide& side, entt::entity beamEntity, const entt::registry& reg, const BeamHullShape& shape, const Vector3r& point,
-                                 const Vector3r& outwardNormal, real_t tol) {
-    if (!reg.any_of<C_Collider_BeamHull>(beamEntity)) return;
-    const auto& collider = reg.get<C_Collider_BeamHull>(beamEntity);
-    if (collider.endA == entt::null || collider.endB == entt::null) return;
+// Attach a beam-hull contact to the segment's two nodes (right R and left L, see C_BeamHull). A lateral
+// contact point P lies on a generator (1 - λ) P_R + λ P_L of the hull between points P_R, P_L of the cross-sections'
+// support sets in the outward normal. These are material points of the nodes, and the normal part of
+// (1 - λ) v_PR + λ v_PL is the normal velocity of the hull surface at P (its tangential part defines the sliding
+// velocity). The support function gives one point S_R, S_L per cross-section; where a polygon's support set is an
+// edge (another ring vertex within tol), λ is measured across that edge, and the part of P - ((1 - λ) S_R + λ S_L)
+// along it moves only the points on support edges. The rest, the offset of P along the normal, is added to both
+// points. A cross-section reaching further out by more than tol carries an end-face contact alone. All points in
+// the inertial basis.
+inline void populateBeamHullSide(ContactSide& side, entt::entity beamEntity, const entt::registry& reg, const BeamHullShape& shape, const Vector3r& I_r_OP,
+                                 const Vector3r& I_n_out, real_t tol) {
+    if (!reg.all_of<C_Collider_BeamHull, C_BeamHull>(beamEntity)) return;
+    const auto& collider = reg.get<C_BeamHull>(beamEntity);
+    if (collider.left == entt::null || collider.right == entt::null) return;
+    using End = BeamHullShape::End;
 
-    const auto stateA = RigidBody::getState(reg, collider.endA);
-    const auto stateB = RigidBody::getState(reg, collider.endB);
-    const RigidBody::RigidState inertial = RigidBody::RigidState::inertial();
+    const physics::Pose poseR = physics::readPose(reg, collider.right);
+    const physics::Pose poseL = physics::readPose(reg, collider.left);
     constexpr real_t eps = std::numeric_limits<real_t>::epsilon();
 
-    const Vector3r a = shape.endpointSupport(outwardNormal, 0);
-    const Vector3r b = shape.endpointSupport(outwardNormal, 1);
-    const real_t reachB = outwardNormal.dot(b - a);  // how much further out cross-section B reaches
-    const Vector3r edgeA = shape.endpointSupportEdge(outwardNormal, a, 0, tol);  // zero unless the support set is an edge
-    const Vector3r edgeB = shape.endpointSupportEdge(outwardNormal, b, 1, tol);
-    const bool onEdgeA = edgeA.squaredNorm() > 0, onEdgeB = edgeB.squaredNorm() > 0;
-    const Vector3r u = onEdgeA ? edgeA : edgeB;
-    const Vector3r ab = onEdgeA || onEdgeB ? Vector3r(b - a - (b - a).dot(u) / u.squaredNorm() * u) : Vector3r(b - a);
+    const Vector3r I_r_OSR = shape.endpointSupport(I_n_out, End::Right);
+    const Vector3r I_r_OSL = shape.endpointSupport(I_n_out, End::Left);
+    const Vector3r I_r_SRSL = I_r_OSL - I_r_OSR;
+    const real_t reachL = I_n_out.dot(I_r_SRSL);  // how much further out the left cross-section reaches
+    const Vector3r edgeR = shape.endpointSupportEdge(I_n_out, I_r_OSR, End::Right, tol);  // zero unless the support set is an edge
+    const Vector3r edgeL = shape.endpointSupportEdge(I_n_out, I_r_OSL, End::Left, tol);
+    const bool onEdgeR = edgeR.squaredNorm() > 0, onEdgeL = edgeL.squaredNorm() > 0;
+    const Vector3r u = onEdgeR ? edgeR : edgeL;
+    const Vector3r dRL = onEdgeR || onEdgeL ? Vector3r(I_r_SRSL - I_r_SRSL.dot(u) / u.squaredNorm() * u) : I_r_SRSL;
     const real_t lambda = [&]() -> real_t {
-        if (reachB > tol) return 1;   // end face of B
-        if (reachB < -tol) return 0;  // end face of A
-        const real_t ab2 = ab.squaredNorm();
-        return ab2 > eps ? std::clamp((point - a).dot(ab) / ab2, real_t(0), real_t(1)) : real_t(0.5);  // lateral surface
+        if (reachL > tol) return 1;   // end face of the left cross-section
+        if (reachL < -tol) return 0;  // end face of the right cross-section
+        const real_t dRL2 = dRL.squaredNorm();
+        return dRL2 > eps ? std::clamp((I_r_OP - I_r_OSR).dot(dRL) / dRL2, real_t(0), real_t(1)) : real_t(0.5);  // lateral surface
     }();
-    const Vector3r r = point - ((1 - lambda) * a + lambda * b);
-    const Vector3r rEdge = onEdgeA || onEdgeB ? Vector3r(r.dot(u) / u.squaredNorm() * u) : Vector3r::Zero();
-    const real_t edgeWeight = (1 - lambda) * onEdgeA + lambda * onEdgeB;  // weight of the points that move along an edge
+    const Vector3r r = I_r_OP - ((1 - lambda) * I_r_OSR + lambda * I_r_OSL);
+    const Vector3r rEdge = onEdgeR || onEdgeL ? Vector3r(r.dot(u) / u.squaredNorm() * u) : Vector3r::Zero();
+    const real_t edgeWeight = (1 - lambda) * onEdgeR + lambda * onEdgeL;  // weight of the points that move along an edge
     const Vector3r shared = edgeWeight > eps ? Vector3r(r - rEdge) : r;
-    const Vector3r pA = a + shared + (edgeWeight > eps ? onEdgeA / edgeWeight : 0) * rEdge;
-    const Vector3r pB = b + shared + (edgeWeight > eps ? onEdgeB / edgeWeight : 0) * rEdge;
+    const Vector3r I_r_OPR = I_r_OSR + shared + (edgeWeight > eps ? onEdgeR / edgeWeight : 0) * rEdge;
+    const Vector3r I_r_OPL = I_r_OSL + shared + (edgeWeight > eps ? onEdgeL / edgeWeight : 0) * rEdge;
 
     side.count = 2;
-    side.attachments[0] = ContactAttachment{collider.endA, 1 - lambda, transform::point(pA, inertial, stateA)};
-    side.attachments[1] = ContactAttachment{collider.endB, lambda, transform::point(pB, inertial, stateB)};
+    side.attachments[0] = ContactAttachment{collider.right, 1 - lambda, poseR.inertialPointToBody(I_r_OPR)};
+    side.attachments[1] = ContactAttachment{collider.left, lambda, poseL.inertialPointToBody(I_r_OPL)};
 }
 
-// Insert a contact into a ContactMap bucketed by (a,b)
+// Insert a contact into a ContactMap bucketed by its pair of entities
 inline void addContactToMap(ContactMap& cmap, const Contact& c) {
-    const ContactPairKey key = ContactPairKey::make(c.a, c.b);
+    const ContactPairKey key = ContactPairKey::make(c.entity1, c.entity2);
     auto it = cmap.find(key);
     if (it == cmap.end()) {
         cmap.emplace(key, ContactList{c});
@@ -227,41 +227,39 @@ inline void addContactToMap(ContactMap& cmap, const Contact& c) {
 // Prefers patch expansion; falls back to the raw narrowphase contact(s) when patch computation
 // yielded nothing for this pair (e.g. a too-degenerate vertex-vertex contact) -- manifolds use
 // the same fallback so this stream is never less complete than the flattened contact list.
-inline void appendContactsAndManifoldsForPair(entt::registry& reg, entt::entity ea, entt::entity eb,
+inline void appendContactsAndManifoldsForPair(entt::registry& reg, entt::entity e1, entt::entity e2,
                                               const coal::CollisionResult& cres, const coal::ContactPatchResult& patch_res,
                                               ContactMap& outMap, std::vector<ContactManifold>& manifolds, const std::string& frictionCombine, bool usePatchVertices,
-                                              const BeamHullShape* hullA, const BeamHullShape* hullB, real_t hullTol) {
-    const RigidBody::RigidState stateA = RigidBody::getState(reg, ea);
-    const RigidBody::RigidState stateB = RigidBody::getState(reg, eb);
-    const real_t friction_mu = combineFrictionMu(reg, ea, eb, frictionCombine);
+                                              const BeamHullShape* hull1, const BeamHullShape* hull2, real_t hullTol) {
+    const physics::Pose pose1 = physics::readPose(reg, e1);
+    const physics::Pose pose2 = physics::readPose(reg, e2);
+    const real_t friction_mu = combineFrictionMu(reg, e1, e2, frictionCombine);
 
     if (usePatchVertices && patch_res.numContactPatches() > 0) {
         for (std::size_t ip = 0; ip < patch_res.numContactPatches(); ++ip) {
             const coal::ContactPatch& patch = patch_res.getContactPatch(ip);
             const std::size_t m = patch.size();
             if (m == 0) continue;
-            const Vector3r nW(patch.getNormal());
+            const Vector3r I_n(patch.getNormal());
             const real_t depth = (real_t)patch.penetration_depth;
 
             ContactManifold cm;
-            cm.a = ea;
-            cm.b = eb;
+            cm.entity1 = e1;
+            cm.entity2 = e2;
             cm.friction_mu = friction_mu;
             cm.points.reserve(m);
             for (std::size_t iv = 0; iv < m; ++iv) {
-                const auto p1Wc = patch.getPointShape1(iv);
-                const auto p2Wc = patch.getPointShape2(iv);
-                Contact c = makeContact(ea, eb, stateA, stateB, friction_mu, p1Wc, p2Wc, nW, depth);
-                if (hullA) populateBeamHullSide(c.sideA, ea, reg, *hullA, c.point, c.normal, hullTol);  // the normal points out of A
-                if (hullB) populateBeamHullSide(c.sideB, eb, reg, *hullB, c.point, -c.normal, hullTol);
+                Contact c = makeContact(e1, e2, pose1, pose2, friction_mu, patch.getPointShape1(iv), patch.getPointShape2(iv), I_n, depth);
+                if (hull1) populateBeamHullSide(c.side1, e1, reg, *hull1, c.I_r_OP, c.I_n, hullTol);  // the normal points out of body 1
+                if (hull2) populateBeamHullSide(c.side2, e2, reg, *hull2, c.I_r_OP, -c.I_n, hullTol);
                 if (iv == 0) {
-                    cm.normal = c.normal;
-                    cm.tangent1 = c.tangent1;
-                    cm.tangent2 = c.tangent2;
+                    cm.I_n = c.I_n;
+                    cm.I_t1 = c.I_t1;
+                    cm.I_t2 = c.I_t2;
                     cm.penetration = c.penetration;
                 }
                 ContactManifold::Point pt;
-                pt.position = c.point;
+                pt.I_r_OP = c.I_r_OP;
                 cm.points.push_back(pt);
                 addContactToMap(outMap, c);
             }
@@ -274,20 +272,20 @@ inline void appendContactsAndManifoldsForPair(entt::registry& reg, entt::entity 
     // contact, since there's no patch to group them by.
     for (std::size_t k = 0; k < cres.numContacts(); ++k) {
         const coal::Contact c0 = cres.getContact(k);
-        Contact c = makeContact(ea, eb, stateA, stateB, friction_mu, c0.nearest_points[0], c0.nearest_points[1], c0.normal, (real_t)c0.penetration_depth);
-        if (hullA) populateBeamHullSide(c.sideA, ea, reg, *hullA, c.point, c.normal, hullTol);
-        if (hullB) populateBeamHullSide(c.sideB, eb, reg, *hullB, c.point, -c.normal, hullTol);
+        Contact c = makeContact(e1, e2, pose1, pose2, friction_mu, c0.nearest_points[0], c0.nearest_points[1], c0.normal, (real_t)c0.penetration_depth);
+        if (hull1) populateBeamHullSide(c.side1, e1, reg, *hull1, c.I_r_OP, c.I_n, hullTol);
+        if (hull2) populateBeamHullSide(c.side2, e2, reg, *hull2, c.I_r_OP, -c.I_n, hullTol);
 
         ContactManifold cm;
-        cm.a = ea;
-        cm.b = eb;
-        cm.normal = c.normal;
-        cm.tangent1 = c.tangent1;
-        cm.tangent2 = c.tangent2;
+        cm.entity1 = e1;
+        cm.entity2 = e2;
+        cm.I_n = c.I_n;
+        cm.I_t1 = c.I_t1;
+        cm.I_t2 = c.I_t2;
         cm.penetration = c.penetration;
         cm.friction_mu = friction_mu;
         ContactManifold::Point pt;
-        pt.position = c.point;
+        pt.I_r_OP = c.I_r_OP;
         cm.points.push_back(pt);
         manifolds.push_back(std::move(cm));
 
@@ -296,7 +294,7 @@ inline void appendContactsAndManifoldsForPair(entt::registry& reg, entt::entity 
 }
 }  // namespace
 
-void CollisionCoal::ensureBroadphaseFromConfig_() {
+void CollisionCoal::ensureBroadphaseFromConfig() {
     if (m_broadphase) return;
     // Select based on config
     std::string bp = m_world ? m_cfg.collision_broadphase : std::string("dynamic_aabb");
@@ -321,7 +319,7 @@ void CollisionCoal::ensureBroadphaseFromConfig_() {
     }
 }
 
-CollisionCoal::ColliderKind CollisionCoal::inferKind_(entt::entity e) const {
+CollisionCoal::ColliderKind CollisionCoal::inferKind(entt::entity e) const {
     const auto& reg = m_world->ecs();
     if (reg.any_of<C_Collider_Cube>(e)) return ColliderKind::Box;
     if (reg.any_of<C_Collider_BeamHull>(e)) return ColliderKind::BeamHull;
@@ -335,7 +333,7 @@ CollisionCoal::ColliderKind CollisionCoal::inferKind_(entt::entity e) const {
     throw std::runtime_error("CollisionCoal: unsupported collider entity; add appropriate tag/geometry.");
 }
 
-std::shared_ptr<coal::CollisionGeometry> CollisionCoal::makeGeometryFor_(ColliderKind kind, entt::entity e) const {
+std::shared_ptr<coal::CollisionGeometry> CollisionCoal::makeGeometryFor(ColliderKind kind, entt::entity e) const {
     const auto& reg = m_world->ecs();
     switch (kind) {
         case ColliderKind::Box: {
@@ -376,8 +374,7 @@ std::shared_ptr<coal::CollisionGeometry> CollisionCoal::makeGeometryFor_(Collide
             return std::make_shared<coal::Convex<coal::Triangle32>>(points, (unsigned int)points->size(), triangles, (unsigned int)triangles->size());
         }
        case ColliderKind::BeamHull: {
-            const auto& link = reg.get<C_Collider_BeamHull>(e);
-            return std::make_shared<BeamHullShape>(link, reg);
+            return std::make_shared<BeamHullShape>(reg.get<C_BeamHull>(e), reg);
         }
     }
     throw std::runtime_error("CollisionCoal: unknown collider kind");
@@ -387,7 +384,7 @@ void CollisionCoal::rebuild() {
     if (!m_world) return;
     auto sc = m_timings->scope(misc::TimingManager::TimerId::CollisionBroadphase);
     clear();
-    ensureBroadphaseFromConfig_();
+    ensureBroadphaseFromConfig();
     auto& reg = m_world->ecs();
 
     // Gather all collidable entities in a single pass
@@ -409,14 +406,14 @@ void CollisionCoal::rebuild() {
     std::vector<coal::CollisionObject*> raw;
     raw.reserve(m_entities.size());
     for (auto e : m_entities) {
-        ColliderKind kind = inferKind_(e);
+        ColliderKind kind = inferKind(e);
         m_kinds.push_back(kind);
-        auto geom = makeGeometryFor_(kind, e);
+        auto geom = makeGeometryFor(kind, e);
         m_geoms.push_back(geom);
         auto obj = std::make_unique<coal::CollisionObject>(geom, /*compute_local_aabb*/ true);
-        // Beam hull and halfspace geometry live in world coordinates: never apply the entity pose.
+        // Beam hull and halfspace geometry live in the inertial basis: never apply the entity pose.
         obj->setTransform(kind == ColliderKind::BeamHull || kind == ColliderKind::Halfspace ? identityTf() : makeTfFromEcs(reg, e));
-        computeAABB_(*obj);
+        computeAABB(*obj);
 
         // set stable indices as user data for fast reverse mapping
         const std::size_t idx = m_objects.size();                                     // index after previous pushes
@@ -432,16 +429,16 @@ void CollisionCoal::rebuild() {
     m_broadphase->setup();
 }
 
-// World AABB inflated by the security margin, so that the broadphase reports every pair the
+// AABB in the inertial basis inflated by the security margin, so that the broadphase reports every pair the
 // narrowphase can turn into a contact.
-void CollisionCoal::computeAABB_(coal::CollisionObject& obj) const {
+void CollisionCoal::computeAABB(coal::CollisionObject& obj) const {
     obj.computeAABB();
     if (m_cfg.collision_security_margin > 0) obj.getAABB().expand(m_cfg.collision_security_margin);
 }
 
 // Rod segments with primitive colliders change their length every step (DerivedEntitySync); the
 // Coal geometry is resized in place instead of rebuilding the collision world.
-void CollisionCoal::syncPrimitiveSize_(ColliderKind kind, entt::entity e, coal::CollisionObject& obj) const {
+void CollisionCoal::syncPrimitiveSize(ColliderKind kind, entt::entity e, coal::CollisionObject& obj) const {
     const auto& reg = m_world->ecs();
     auto* geom = obj.collisionGeometry().get();
     bool changed = false;
@@ -494,15 +491,14 @@ void CollisionCoal::applyTransforms() {
             X.setIdentity();
             obj->setTransform(X);
         } else if (m_kinds[i] == ColliderKind::BeamHull) {
-            const auto& link = reg.get<C_Collider_BeamHull>(e);
             auto* shape = static_cast<BeamHullShape*>(obj->collisionGeometry().get());
-            shape->updateRings(link, reg);
+            shape->updateRings(reg.get<C_BeamHull>(e), reg);
             obj->setTransform(identityTf());
         } else {
-            syncPrimitiveSize_(m_kinds[i], e, *obj);
+            syncPrimitiveSize(m_kinds[i], e, *obj);
             obj->setTransform(makeTfFromEcs(m_world->ecs(), e));
         }
-        computeAABB_(*obj);
+        computeAABB(*obj);
         updated.push_back(obj);
     }
     m_broadphase->update(updated);
@@ -574,8 +570,8 @@ std::vector<Contact>& CollisionCoal::detectAll() {
         if (!o1 || !o2) continue;
 
         // Run narrowphase for this pair
-        entt::entity ea, eb;
-        std::size_t iA = 0, iB = 0;
+        entt::entity e1, e2;
+        std::size_t i1 = 0, i2 = 0;
         {
             auto sc_c = m_timings->scope(misc::TimingManager::TimerId::CollisionNarrowphaseCollide);
 
@@ -583,19 +579,19 @@ std::vector<Contact>& CollisionCoal::detectAll() {
             auto idx1p = reinterpret_cast<std::uintptr_t>(o1->getUserData());
             auto idx2p = reinterpret_cast<std::uintptr_t>(o2->getUserData());
             if (!(idx1p > 0 && (idx1p - 1) < m_entities.size() && idx2p > 0 && (idx2p - 1) < m_entities.size())) continue;
-            iA = idx1p - 1;
-            iB = idx2p - 1;
+            i1 = idx1p - 1;
+            i2 = idx2p - 1;
 
-            if (iB < iA) {
+            if (i2 < i1) {
                 std::swap(o1, o2);
-                std::swap(iA, iB);
+                std::swap(i1, i2);
             }
 
-            ea = m_entities[iA];
-            eb = m_entities[iB];
+            e1 = m_entities[i1];
+            e2 = m_entities[i2];
 
-            if (RigidBody::isStatic(reg, ea) && RigidBody::isStatic(reg, eb)) continue;
-            if (isPairDisabled(ea, eb)) continue;
+            if (physics::isStaticBody(reg, e1) && physics::isStaticBody(reg, e2)) continue;
+            if (isPairDisabled(e1, e2)) continue;
 
             cres.clear();
             coal::collide(o1, o2, creq, cres);
@@ -624,8 +620,8 @@ std::vector<Contact>& CollisionCoal::detectAll() {
             const auto hull = [&](std::size_t i, const coal::CollisionObject* o) {
                 return m_kinds[i] == ColliderKind::BeamHull ? static_cast<const BeamHullShape*>(o->collisionGeometry().get()) : nullptr;
             };
-            appendContactsAndManifoldsForPair(reg, ea, eb, cres, patch_res, mapCurr, m_contactManifolds, frictionCombine, usePatchVertices, hull(iA, o1),
-                                              hull(iB, o2), patch_req.getPatchTolerance());
+            appendContactsAndManifoldsForPair(reg, e1, e2, cres, patch_res, mapCurr, m_contactManifolds, frictionCombine, usePatchVertices, hull(i1, o1),
+                                              hull(i2, o2), patch_req.getPatchTolerance());
         }
     }
 

@@ -144,7 +144,7 @@ operators the solver needs.
    without initial multipliers.
 
 .. note::
-   :cpp:func:`DynamicsAssembler::rebuildW_ <cardillo::physics::DynamicsAssembler::rebuildW_>` builds the contact Jacobian. :cpp:func:`DynamicsAssembler::rebuildInteractionW_ <cardillo::physics::DynamicsAssembler::rebuildInteractionW_>` builds
+   :cpp:func:`DynamicsAssembler::rebuildW <cardillo::physics::DynamicsAssembler::rebuildW>` builds the contact Jacobian. :cpp:func:`DynamicsAssembler::rebuildInteractionW <cardillo::physics::DynamicsAssembler::rebuildInteractionW>` builds
    constraint Jacobians and compliance data by calling ``getConstraint()`` on
    every :cpp:struct:`ConstraintPattern <cardillo::physics::ConstraintPattern>`.
 
@@ -208,7 +208,8 @@ After the step is fully integrated, two output writers run:
 
 **Tracked CSV**
    Entities tagged with :cpp:struct:`C_TrackTag <cardillo::C_TrackTag>` (set via :cpp:func:`PhysicsEngine::track <cardillo::physics::PhysicsEngine::track>`) have their current
-   position and orientation appended to a CSV file each step. This gives a
+   position, linear velocity (inertial basis), angular velocity (body basis, columns ``w*_body``)
+   and orientation (XYZ Euler angles) appended to a CSV file each step. This gives a
    per-step time series for selected bodies without loading the full VTK series.
 
 Both outputs are opened lazily on first write. If ``output.interval_steps``

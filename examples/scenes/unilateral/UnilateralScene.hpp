@@ -62,10 +62,10 @@ public:
             const real_t supportHalfLength = supportHalfLength0;
             const real_t H = supportZ0;
             engine.addStaticBody(                physics::CapsuleShape(supportRadius, supportHalfLength),
-                physics::RigidState(Vector3r(-a, (real_t)0.0, H) + offset, qSupport)
+                physics::BodyState(physics::Pose(Vector3r(-a, (real_t)0.0, H) + offset, qSupport))
             );
             engine.addStaticBody(                physics::CapsuleShape(supportRadius, supportHalfLength),
-                physics::RigidState(Vector3r(+a, (real_t)0.0, H) + offset, qSupport)
+                physics::BodyState(physics::Pose(Vector3r(+a, (real_t)0.0, H) + offset, qSupport))
             );
 
             // 2) Dynamic rocking rod: capsule-shaped, mass m.
@@ -80,11 +80,7 @@ public:
             const real_t z0 = z_contact + a * std::tan(phi);
             const Vector3r xcm0(x0, (real_t)0.0, z0);
 
-            physics::RigidState rodState;
-            rodState.position = xcm0 + offset;
-            rodState.setOrientation(qRod);
-            rodState.linearVelocity = Vector3r::Zero();
-            rodState.angularVelocity = Vector3r::Zero();
+            physics::BodyState rodState(physics::Pose(xcm0 + offset, qRod), Vector3r::Zero(), Vector3r::Zero());
 
             physics::RigidProps rodProps;
             rodProps.mass = m;

@@ -73,20 +73,16 @@ const World& PhysicsEngine::world() const {
     throw std::runtime_error("PhysicsEngine::world() const: world not initialized");
 }
 
-void PhysicsEngine::applyForceAt(entt::entity e, const Vector3r& f, const Vector3r& r_local, const Vector3r& tau) {
-    if (!m_world) throw std::runtime_error("PhysicsEngine::applyForce(): world not initialized");
-    
-    const RigidState& state = RigidBody::getState(m_world->ecs(), e);
+void PhysicsEngine::applyForceAt(entt::entity e, const Vector3r& I_force, const Vector3r& B_r_CP) {
+    if (!m_world) throw std::runtime_error("PhysicsEngine::applyForceAt(): world not initialized");
 
-    Vector3r r_world = transform::direction(r_local, state, physics::RigidState::inertial());
-    Vector3r induced_tau = r_world.cross(f);
-    Vector3r tauEff = tau + induced_tau; 
-    Vector3r tauEff_body = state.rotation().transpose() * tauEff;
-
-    m_world->applyForce(e, f, tauEff_body);
+    // Moment about the center of mass: I_r_CP x I_force, in the body basis B_r_CP x (A_IB^T I_force).
+    const Vector3r B_moment = B_r_CP.cross(getPose(e).inertialVectorToBody(I_force));
+    m_world->applyForce(e, I_force);
+    m_world->applyMoment(e, B_moment);
 }
 
-void PhysicsEngine::disableCollisionBetween(entt::entity a, entt::entity b) {
+void PhysicsEngine::disableCollisionBetween(entt::entity e1, entt::entity e2) {
     if (!m_collision_mgr) return;
     const auto& reg = m_world->ecs();
     // The collision objects that move with `e`: its own collider and, for a node of a beam with hull colliders, the
@@ -97,13 +93,14 @@ void PhysicsEngine::disableCollisionBetween(entt::entity a, entt::entity b) {
         const auto* element = reg.try_get<C_BeamElement>(e);
         if (!element || !element->prev) return colliders;
         const entt::entity prev = *element->prev;
-        const auto* hull = reg.try_get<C_Collider_BeamHull>(prev);
-        if (hull && hull->endA == e) colliders[1] = prev;
+        if (!reg.all_of<C_Collider_BeamHull>(prev)) return colliders;
+        const auto* hull = reg.try_get<C_BeamHull>(prev);
+        if (hull && hull->right == e) colliders[1] = prev;
         return colliders;
     };
-    for (const entt::entity ca : collidersOf(a)) {
-        for (const entt::entity cb : collidersOf(b)) {
-            if (ca != entt::null && cb != entt::null && ca != cb) m_collision_mgr->disablePair(ca, cb);
+    for (const entt::entity c1 : collidersOf(e1)) {
+        for (const entt::entity c2 : collidersOf(e2)) {
+            if (c1 != entt::null && c2 != entt::null && c1 != c2) m_collision_mgr->disablePair(c1, c2);
         }
     }
 }

@@ -55,7 +55,7 @@ With :math:`n_v` velocities, :math:`n_c` contacts and :math:`n_b` bilateral rows
    0 &= G^\top v + b + C \lambda, \qquad C = \mathrm{diag}(C_g), \\
    u_c &= H_c^\top v + w_c, \qquad
    K_{\mu_c}^\ast \ni u_c + (\mu_c \|u_{T,c}\|, 0, 0)^\top \perp r_c \in K_{\mu_c}
-   \quad\text{per contact, local frame } (N, T_1, T_2),
+   \quad\text{per contact, contact basis } (N, T_1, T_2),
 
 with :math:`K_\mu = \{ \|r_T\| \le \mu r_N \}` (Coulomb's law in De Saxcé's form). The engine's conic
 backends solve a convexified law with the shift frozen at :math:`\mu_c \|\gamma^-_{T,c}\|` of the pre-step
@@ -71,7 +71,7 @@ Convention table (CardilloCxx → ffclib):
    * - Symbol
      - In the engine (``DynamicsAssembler``, :doc:`../moreau_time_stepping`)
    * - :math:`v`
-     - :math:`u_{n+1}`; rigid bodies :math:`(v, \omega)` with :math:`\omega` in the body frame
+     - :math:`u_{n+1}`; rigid bodies :math:`(v, \omega)` with :math:`\omega` in the body basis
    * - :math:`M`
      - ``MDiag()`` (diagonal, principal axes)
    * - :math:`f`

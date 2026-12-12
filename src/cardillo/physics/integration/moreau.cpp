@@ -1,7 +1,6 @@
 #include "moreau.hpp"
 #include <chrono>
 #include "../solver/natural_map.hpp"
-#include "../synchronization/derived_entity_sync.hpp"
 
 namespace cardillo::integration {
 
@@ -23,8 +22,6 @@ void MoreauIntegrator::step(real_t dt) {
     m_dyn.writeVelocityToSystem(u, dt);
     explicitPositionUpdate(m_world, m_config.moreau_theta * dt);
     m_dyn.advancePrescribedMotion(m_config.moreau_theta * dt);
-    // The cached RigidState (read by outputs, applyForceAt, new constraints) now holds q_{n+1}, u_{n+1}.
-    physics::DerivedEntitySync::refreshRigidStates(m_world);
 }
 
 }  // namespace cardillo::integration

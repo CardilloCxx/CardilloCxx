@@ -95,7 +95,7 @@ percussions with `DynamicsAssembler::contactPercussions()`/`setContactPercussion
 share one Nesterov loop, `solver::nesterovIterate()` (`solver/nesterov.hpp`).
 
 **Constraints** (`src/cardillo/physics/constraints`): `getConstraint()` returns a `ConstraintResult`
-(Jacobian columns `WgA/WgB`, compliances `Crows/Arows`, `positionError`, prescribed rate). Main
+(force directions `Wg1/Wg2` of body 1 and body 2, compliances `Crows/Arows`, `positionError`, prescribed rate). Main
 patterns: `LinearDistanceConstraint`, `TranslationRotationConstraint` (all joints; hinge = x-axis),
 `BeamConstraint` (Cosserat rod element between two nodes, Petrov–Galerkin force directions).
 
@@ -130,11 +130,11 @@ round trip, errors vs the final check, cone programs; only with `CARDILLO_WITH_F
   locally, the paper `LaTeX/theory_doc.tex` (gitignored, separate repository).
 - **Kinematic drivers are pose-only**: `addTrajectory(e, poseFunc)`; the velocity is derived (mean over
   the step). Prescribe velocities through their integrated pose. Remaining `setLinearVelocity`/
-  `setAngularVelocity`/`setVelocityByForce` uses in scenes are to be removed, not extended.
+  `setAngularVelocity` uses in scenes are to be removed, not extended.
 - **Compliances, not stiffnesses**, in `Crows/Arows`: stiffness ∞ → compliance 0 (perfect constraint),
   stiffness ≤ 0 → compliance ∞ (free row, not assembled). No magic thresholds.
 - **Sign conventions** (theory manual, `LaTeX/theory_doc.tex`): `Contact::last_impulse = (pn, pt1, pt2)`
-  acts on body B (normal from A to B), `pn ≥ 0`, in every solver. Bilateral percussions are
+  acts on body 2 (normal `I_n` from body 1 to body 2), `pn ≥ 0`, in every solver. Bilateral percussions are
   π = h·λ (`Lambda_g`, `Lambda_gamma` hold π_g, π_γ). Every block acts as +W·π with the force
   directions W of `DynamicsAssembler` unchanged; u = u_free + M⁻¹Wπ, ξ = Wᵀu + Ĉπ + b. Contacts use the
   negative-variant projection λ = −proj_C(ρξ − λ) (`misc/contact_projection.hpp`, shared with PJ).
@@ -147,9 +147,16 @@ round trip, errors vs the final check, cone programs; only with `CARDILLO_WITH_F
 - No `(void)x`: leave unused parameters unnamed (`real_t /*dt*/`), delete unused locals.
 - No hard-coded "magic" numbers or hacks to make a scene run; find the actual cause.
 - Every scalar/vector/matrix member of an ECS component has a default member initializer.
+- Private/protected data members of classes use the `m_` prefix (`m_ringLeft`); public fields of plain structs and
+  ECS components have no prefix.
 - Prefer fixed-size Eigen types; compute shared quantities once and pass them (e.g. joint triads), copy
   small vectors into locals in hot loops (measured faster than repeated column blocks).
 - Comments describe the current code, not its history or removed variants.
+- Kinematic notation (documented in `physics/api/physics_types.hpp`): `<basis>_<quantity>_<from><to>`, e.g.
+  `I_r_OP`, `B1_r_C1J`, `A_IB`/`q_IB` (body basis B to inertial basis I; never called a rotation), `I_v_C`,
+  `B_omega_IB`, `I_force`, `B_moment`; "basis" for coordinates, "frame" only for origin + basis; "inertial", not
+  "world". Two-body code (constraints, contacts, beam hull ends) numbers its bodies 1 and 2. Read body
+  kinematics with `physics::readPose`/`readBodyState` (`physics/body_kinematics.hpp`), types `Pose`, `BodyState`.
 
 ## Workflow
 

@@ -22,5 +22,5 @@ supplementary*
 *.pvsm
 ConicXX*
 padmm_report*
-ffclib*
-ffclib-library*
+/ffclib*
+/ffclib-library*

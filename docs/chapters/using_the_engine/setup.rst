@@ -61,7 +61,7 @@ Simulation timing
    * - ``sim_gravity``
      - ``sim.gravity``
      - ``(0, 0, -9.81)``
-     - Inertial-frame gravity vector (m/s²). In cfg.txt: three space- or comma-separated
+     - Gravity vector, inertial basis (m/s²). In cfg.txt: three space- or comma-separated
        values, e.g. ``sim.gravity = 0 0 -9.81``.
 
 Output settings

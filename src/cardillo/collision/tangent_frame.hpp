@@ -24,7 +24,7 @@ inline void tangentFrameFromNormal(const Vector3r& n_in, Vector3r& t1, Vector3r&
     Vector3r n = n_in;
     real_t len = n.norm();
     if (len <= std::numeric_limits<real_t>::epsilon()) {
-        // Degenerate input: default to world axes
+        // Degenerate input: default to the inertial basis vectors
         t1 = Vector3r::UnitX();
         t2 = Vector3r::UnitY();
         return;

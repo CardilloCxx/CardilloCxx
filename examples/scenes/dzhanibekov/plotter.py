@@ -4,7 +4,7 @@ csv_folder = "../../../vtk_out"
 # trim accidental whitespace
 csv_filename = "dzhanibekov_tracked.csv"
 
-#t,name,px,py,pz,vx,vy,vz,wx,wy,wz,euler_x,euler_y,euler_z
+#t,name,px,py,pz,vx,vy,vz,wx_body,wy_body,wz_body,euler_x,euler_y,euler_z
 #plot tracked euler angles over time
 
 import matplotlib.pyplot as plt
@@ -18,12 +18,12 @@ if not os.path.exists(csv_path):
 
 df = pd.read_csv(csv_path)
 plt.figure(figsize=(10,6))
-plt.plot(df['t'], df['wx'], color='red', label='wx')
-plt.plot(df['t'], df['wy'], color='blue', label='wy')
-plt.plot(df['t'], df['wz'], color='black', label='wz')
+plt.plot(df['t'], df['wx_body'], color='red', label='wx')
+plt.plot(df['t'], df['wy_body'], color='blue', label='wy')
+plt.plot(df['t'], df['wz_body'], color='black', label='wz')
 plt.xlabel('Time (s)')
 
-plt.ylabel('Angular velocity (rad/s)')
+plt.ylabel('Angular velocity, body basis (rad/s)')
 plt.title('Tracked Angular Velocities Over Time')
 plt.legend()
 plt.grid()

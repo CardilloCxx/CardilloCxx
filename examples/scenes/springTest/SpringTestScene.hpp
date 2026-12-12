@@ -17,13 +17,13 @@ public:
 
         // ground (static obstacle cube via unified API)
         physics::CubeShape groundShape{Vector3r(5.0, 5.0, 0.5)};
-        physics::RigidState groundState; groundState.position = Vector3r(0.0,0.0,-0.5); groundState.setOrientation(Quaternion4r::Identity());
+        physics::BodyState groundState(physics::Pose(Vector3r(0.0,0.0,-0.5), Quaternion4r::Identity()));
         engine.addStaticBody(groundShape, groundState);
 
         // Flat cube that acts as a "foot" (dynamic)
         physics::CubeShape footShape{Vector3r(0.2, 0.2, 0.02)}; // wide and flat
         real_t footMass = (real_t)0.5;
-        physics::RigidState footState; footState.position = Vector3r(0.0,0.0,0.3); footState.setOrientation(Quaternion4r::Identity());
+        physics::BodyState footState(physics::Pose(Vector3r(0.0,0.0,0.3), Quaternion4r::Identity()));
         physics::RigidProps footProps; footProps.mass = footMass;
         entt::entity eFoot = engine.addRigidBody(footShape, footState, footProps);
 
@@ -32,7 +32,7 @@ public:
         Vector3r spherePos = Vector3r(0.0, 0.0, 0.7); // dropped from above
         real_t sphereMass = (real_t)1.0;
         physics::SphereShape sphereShape{sphereRadius};
-        physics::RigidState sphereState; sphereState.position = spherePos; sphereState.setOrientation(Quaternion4r::Identity());
+        physics::BodyState sphereState(physics::Pose(spherePos, Quaternion4r::Identity()));
         physics::RigidProps sphereProps; sphereProps.mass = sphereMass;
         entt::entity eSphere = engine.addRigidBody(sphereShape, sphereState, sphereProps);
 
@@ -48,16 +48,16 @@ public:
             Vector3r(-he.x(), -he.y(),  he.z()),
             Vector3r( he.x(), -he.y(),  he.z())
         };
-        for (const auto& rA_loc : corners) {
+        for (const auto& B1_r_C1P1 : corners) {
             // attach to sphere center (local offset zero)
-            engine.addLinearDistanceConstraint(eFoot, eSphere, rA_loc, Vector3r::Zero(), k_corner, d_corner);
+            engine.addLinearDistanceConstraint(eFoot, eSphere, B1_r_C1P1, Vector3r::Zero(), k_corner, d_corner);
         }
 
         // Double pendulum: One obstacle sphere in the air, two dynamic spheres besides it with infinite stiffness springs
         Vector3r obstaclePos = Vector3r(0.5, 0.0, 1.5);
         real_t obstacleRadius = (real_t)0.05;
         physics::CubeShape cubeShape{Vector3r(obstacleRadius, obstacleRadius, obstacleRadius)};
-        physics::RigidState cubeState; cubeState.position = obstaclePos; cubeState.setOrientation(Quaternion4r::Identity());
+        physics::BodyState cubeState(physics::Pose(obstaclePos, Quaternion4r::Identity()));
         physics::RigidProps cubeProps; // static
         entt::entity eObs = engine.addRigidBody(cubeShape, cubeState, cubeProps);
 
@@ -65,14 +65,14 @@ public:
         Vector3r dyn1Pos = obstaclePos + Vector3r(0.0, -0.4, 0.0);
         real_t dyn1Mass = (real_t)0.3;
         physics::SphereShape dyn1Shape{obstacleRadius * (real_t)0.8};
-        physics::RigidState dyn1State; dyn1State.position = dyn1Pos; dyn1State.setOrientation(Quaternion4r::Identity()); dyn1State.linearVelocity = Vector3r(0.0,0.0,0.1);
+        physics::BodyState dyn1State(physics::Pose(dyn1Pos, Quaternion4r::Identity()), Vector3r(0.0,0.0,0.1));
         physics::RigidProps dyn1Props; dyn1Props.mass = dyn1Mass; entt::entity eDyn1 = engine.addRigidBody(dyn1Shape, dyn1State, dyn1Props);
 
         // Second dynamic sphere
         Vector3r dyn2Pos = dyn1Pos + Vector3r(0.0, -0.4, 0.0);
         real_t dyn2Mass = (real_t)0.3;
         physics::SphereShape dyn2Shape{obstacleRadius * (real_t)0.8};
-        physics::RigidState dyn2State; dyn2State.position = dyn2Pos; dyn2State.setOrientation(Quaternion4r::Identity()); dyn2State.linearVelocity = Vector3r(0.0,0.0,1.0);
+        physics::BodyState dyn2State(physics::Pose(dyn2Pos, Quaternion4r::Identity()), Vector3r(0.0,0.0,1.0));
         physics::RigidProps dyn2Props; dyn2Props.mass = dyn2Mass; entt::entity eDyn2 = engine.addRigidBody(dyn2Shape, dyn2State, dyn2Props);
 
         // Create very stiff springs to connect them (use large finite value to avoid zero-compliance drop)
@@ -86,7 +86,7 @@ public:
             // anker point
         Vector3r ankerPos = obstaclePos + Vector3r(0.0, -1.2, 0.0);
         physics::CubeShape ankerShape{Vector3r(0.001, 0.001, 0.001)};
-        physics::RigidState ankerState; ankerState.position = ankerPos; ankerState.setOrientation(Quaternion4r::Identity());
+        physics::BodyState ankerState(physics::Pose(ankerPos, Quaternion4r::Identity()));
         physics::RigidProps ankerProps; // static
         entt::entity eAnker = engine.addRigidBody(ankerShape, ankerState, ankerProps);
         // create rope
@@ -94,89 +94,81 @@ public:
     }
 
 private:
-    // Create a rope between two existing bodies (entities) eA and eB.
+    // Create a rope between two existing bodies (entities) e1 and e2.
     // - numSegments: number of internal segments (positive integer). The rope will have numSegments+1 links between endpoints.
     // - slack: a small non-negative value that controls initial sag/extra length (fraction of straight distance).
     // - segmentMass: mass for each intermediate segment body.
     // This implementation creates small spherical segments and connects consecutive bodies with
     // very large stiffness translational springs (approximate infinite stiffness).
-    void createRope(physics::PhysicsEngine& engine, entt::entity eA, entt::entity eB,
+    void createRope(physics::PhysicsEngine& engine, entt::entity e1, entt::entity e2,
                     int numSegments, real_t slack = (real_t)0.0, real_t segmentMass = (real_t)0.05,
-                    const Vector3r& attachA_local = Vector3r::Zero(),
-                    const Vector3r& attachB_local = Vector3r::Zero()) {
+                    Vector3r B1_r_C1P1 = Vector3r::Zero(),
+                    Vector3r B2_r_C2P2 = Vector3r::Zero()) {
         using namespace cardillo;
         using namespace physics;
         if (numSegments <= 0) return;
 
         entt::registry& reg = engine.ecs();
 
-        // Read endpoint body centers and orientations (fall back to origin/identity if not present)
-        Vector3r centerA = Vector3r::Zero();
-        Vector3r centerB = Vector3r::Zero();
-        Quaternion4r qA = Quaternion4r::Identity();
-        Quaternion4r qB = Quaternion4r::Identity();
-        if (reg.all_of<C_Position3>(eA)) centerA = reg.get<C_Position3>(eA).value;
-        if (reg.all_of<C_Position3>(eB)) centerB = reg.get<C_Position3>(eB).value;
-        if (reg.all_of<C_Orientation>(eA)) qA = reg.get<C_Orientation>(eA).value;
-        if (reg.all_of<C_Orientation>(eB)) qB = reg.get<C_Orientation>(eB).value;
+        // Poses of the end bodies (identity if not present)
+        const Pose pose1 = engine.getPose(e1);
+        const Pose pose2 = engine.getPose(e2);
 
-        // Determine local attachment offsets. For spheres, ensure attachment lies on surface.
-        Vector3r rA_local = attachA_local;
-        Vector3r rB_local = attachB_local;
+        // Attachment points in the body bases. For spheres, ensure the attachment lies on the surface.
         const real_t eps = (real_t)1e-9;
-        // If attachment not provided and A is a sphere, point toward B; if provided and A is sphere, project to surface
-        if (reg.all_of<C_Collider_Sphere>(eA) && reg.all_of<C_Radius>(eA)) {
-            real_t radiusA = reg.get<C_Radius>(eA).r;
-            if (rA_local.squaredNorm() < eps) {
-                // default: direction from center to other body center in world frame
-                Vector3r worldDir = (centerB - centerA);
-                if (worldDir.norm() < eps) worldDir = Vector3r::UnitZ(); else worldDir.normalize();
-                // convert to local frame
-                Vector3r localDir = qA.conjugate() * worldDir;
-                rA_local = localDir.normalized() * radiusA;
+        // If body 1 is a sphere: without an attachment point, point toward body 2; otherwise project to the surface
+        if (reg.all_of<C_Collider_Sphere>(e1) && reg.all_of<C_Radius>(e1)) {
+            real_t radius1 = reg.get<C_Radius>(e1).r;
+            if (B1_r_C1P1.squaredNorm() < eps) {
+                // default: direction from center to other body center, inertial basis
+                Vector3r I_dir = (pose2.position() - pose1.position());
+                if (I_dir.norm() < eps) I_dir = Vector3r::UnitZ(); else I_dir.normalize();
+                // convert to the body basis
+                Vector3r B_dir = pose1.inertialVectorToBody(I_dir);
+                B1_r_C1P1 = B_dir.normalized() * radius1;
             } else {
-                rA_local = rA_local.normalized() * radiusA;
+                B1_r_C1P1 = B1_r_C1P1.normalized() * radius1;
             }
         }
-        // Same for B
-        if (reg.all_of<C_Collider_Sphere>(eB) && reg.all_of<C_Radius>(eB)) {
-            real_t radiusB = reg.get<C_Radius>(eB).r;
-            if (rB_local.squaredNorm() < eps) {
-                Vector3r worldDir = (centerA - centerB);
-                if (worldDir.norm() < eps) worldDir = Vector3r::UnitZ(); else worldDir.normalize();
-                Vector3r localDir = qB.conjugate() * worldDir;
-                rB_local = localDir.normalized() * radiusB;
+        // Same for body 2
+        if (reg.all_of<C_Collider_Sphere>(e2) && reg.all_of<C_Radius>(e2)) {
+            real_t radius2 = reg.get<C_Radius>(e2).r;
+            if (B2_r_C2P2.squaredNorm() < eps) {
+                Vector3r I_dir = (pose1.position() - pose2.position());
+                if (I_dir.norm() < eps) I_dir = Vector3r::UnitZ(); else I_dir.normalize();
+                Vector3r B_dir = pose2.inertialVectorToBody(I_dir);
+                B2_r_C2P2 = B_dir.normalized() * radius2;
             } else {
-                rB_local = rB_local.normalized() * radiusB;
+                B2_r_C2P2 = B2_r_C2P2.normalized() * radius2;
             }
         }
 
-        // Compute world-space attachment points to use as rope endpoints
-        Vector3r posA = centerA + (qA * rA_local);
-        Vector3r posB = centerB + (qB * rB_local);
+        // Compute the attachment points (inertial basis) to use as rope endpoints
+        Vector3r I_r_OP1 = pose1.bodyPointToInertial(B1_r_C1P1);
+        Vector3r I_r_OP2 = pose2.bodyPointToInertial(B2_r_C2P2);
 
         // Straight-line distance and direction
-        Vector3r d = posB - posA;
+        Vector3r d = I_r_OP2 - I_r_OP1;
         real_t L = d.norm();
         Vector3r dir;
         if (L > (real_t)0) dir = d / L; else dir = Vector3r::UnitZ();
 
-        // Construct intermediate node world positions with a parabolic sag and
+        // Construct intermediate node positions (inertial basis) with a parabolic sag and
         // resample so nodes are equally spaced along the curve (arc-length)
         // Heuristic: desired extra length = slack * L. We approximate sag height h proportional to slack.
         real_t h = (real_t)0.25 * slack * L; // heuristic factor
 
-        // Parametric curve p(t) = posA + t * d + (0,0, sag(t)) with sag(t) = -4*h*t*(1-t)
+        // Parametric curve p(t) = I_r_OP1 + t * d + (0,0, sag(t)) with sag(t) = -4*h*t*(1-t)
         // We'll sample the curve and compute cumulative arc-length, then pick t values
         // that correspond to equally spaced arc-length positions.
         const int samples = std::max<int>(200, (numSegments + 1) * 8);
         std::vector<real_t> ts(samples + 1);
         std::vector<Vector3r> sample_pos(samples + 1);
-        ts[0] = 0.0; sample_pos[0] = posA;
+        ts[0] = 0.0; sample_pos[0] = I_r_OP1;
         for (int i = 1; i <= samples; ++i) {
             real_t t = (real_t)i / (real_t)samples;
             ts[i] = t;
-            Vector3r p = posA + t * d;
+            Vector3r p = I_r_OP1 + t * d;
             real_t sag = -4.0 * h * t * (1.0 - t);
             p.z() += sag;
             sample_pos[i] = p;
@@ -192,7 +184,7 @@ private:
 
         // Build nodes: endpoints plus numSegments interior nodes spaced equally by arc-length
         std::vector<Vector3r> nodes; nodes.reserve((size_t)numSegments + 2);
-        nodes.push_back(posA);
+        nodes.push_back(I_r_OP1);
         for (int k = 1; k <= numSegments; ++k) {
             real_t target_s = (real_t)k * (total_arc / (real_t)(numSegments + 1));
             // find interval j such that cum[j] <= target_s <= cum[j+1]
@@ -216,16 +208,16 @@ private:
                 }
             }
             // evaluate position at t_interp
-            Vector3r p = posA + t_interp * d;
+            Vector3r p = I_r_OP1 + t_interp * d;
             real_t sag = -4.0 * h * t_interp * (1.0 - t_interp);
             p.z() += sag;
             nodes.push_back(p);
         }
-        nodes.push_back(posB);
+        nodes.push_back(I_r_OP2);
 
         // Create rigid bodies for intermediate nodes (skip endpoints which are existing bodies)
         std::vector<entt::entity> bodies; bodies.reserve(nodes.size());
-        bodies.push_back(eA);
+        bodies.push_back(e1);
         
         // approximate segment length for radius heuristic
         real_t segmentLength = (real_t)1.0 / (numSegments + 1) * L;
@@ -237,26 +229,16 @@ private:
             entt::entity seg = engine.addPointMass(segmentMass, p, Vector3r::Zero(), nodeRadius);
             bodies.push_back(seg);
         }
-        bodies.push_back(eB);
+        bodies.push_back(e2);
 
         // Connect consecutive bodies with very large stiffness translational springs (large finite value)
         const real_t k_inf = (real_t)1e9;
         for (size_t i = 0; i + 1 < bodies.size(); ++i) {
-            entt::entity a = bodies[i];
-            entt::entity b = bodies[i+1];
-            // For the first and last constraint, use the provided local attachment offsets for endpoints
-            Vector3r rA = Vector3r::Zero();
-            Vector3r rB = Vector3r::Zero();
-            if (i == 0) {
-                // connect endpoint A (a == eA) to first segment: use rA_local for A
-                rA = rA_local;
-            }
-            if (i + 1 == bodies.size() - 1) {
-                // connect last segment to endpoint B (b == eB): use rB_local for B
-                rB = rB_local;
-            }
+            // The first and the last link attach at P1 of body 1 and P2 of body 2, all others at the centers.
+            const Vector3r r_first = i == 0 ? B1_r_C1P1 : Vector3r::Zero().eval();
+            const Vector3r r_second = i + 1 == bodies.size() - 1 ? B2_r_C2P2 : Vector3r::Zero().eval();
             // Distance spring between nodes approximates a link
-            engine.addLinearDistanceConstraint(a, b, rA, rB, k_inf, 0);
+            engine.addLinearDistanceConstraint(bodies[i], bodies[i + 1], r_first, r_second, k_inf, 0);
         }
     }
 };

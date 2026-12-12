@@ -8,8 +8,8 @@
 #include <vector>
 #include "../config/config.hpp"
 #include "../misc/types.hpp"
+#include "../physics/body_kinematics.hpp"
 #include "../physics/ecs_types.hpp"
-#include "../rigid_body/rigid_body.hpp"
 
 namespace cardillo {
 namespace io {
@@ -61,16 +61,22 @@ class CsvWriter {
         return view.begin() != view.end();
     }
 
-    static std::vector<std::string> trackedHeader() { return std::vector<std::string>{"t", "name", "px", "py", "pz", "vx", "vy", "vz", "wx", "wy", "wz", "euler_x", "euler_y", "euler_z"}; }
+    // Position and linear velocity in the inertial basis, angular velocity in the body basis, orientation as
+    // XYZ Euler angles; point masses have identity orientation and zero angular velocity.
+    static std::vector<std::string> trackedHeader() {
+        return std::vector<std::string>{"t", "name", "px", "py", "pz", "vx", "vy", "vz", "wx_body", "wy_body", "wz_body", "euler_x", "euler_y", "euler_z"};
+    }
 
     void writeEntities(real_t t, const entt::registry& reg) {
-        auto view = reg.view<C_TrackTag, C_Position3, C_LinearVelocity3, C_AngularVelocity3, C_Orientation>();
+        auto view = reg.view<C_TrackTag, C_Position3>();
         for (auto e : view) {
             const auto& tag = view.get<C_TrackTag>(e);
-            const auto state = RigidBody::getState(reg, e);
-            const auto euler = state.rotation().canonicalEulerAngles(0, 1, 2);
-            writeRow(t, tag.name, state.position.x(), state.position.y(), state.position.z(), state.linearVelocity.x(), state.linearVelocity.y(), state.linearVelocity.z(), state.angularVelocity.x(),
-                     state.angularVelocity.y(), state.angularVelocity.z(), euler.x(), euler.y(), euler.z());
+            const physics::BodyState state = physics::readBodyState(reg, e);
+            const Vector3r& I_r_OC = state.position();
+            const Vector3r I_v_C = state.linearVelocity(physics::Basis::Inertial);
+            const Vector3r B_omega_IB = state.angularVelocity(physics::Basis::Body);
+            const auto euler = state.transformationMatrix().canonicalEulerAngles(0, 1, 2);
+            writeRow(t, tag.name, I_r_OC.x(), I_r_OC.y(), I_r_OC.z(), I_v_C.x(), I_v_C.y(), I_v_C.z(), B_omega_IB.x(), B_omega_IB.y(), B_omega_IB.z(), euler.x(), euler.y(), euler.z());
         }
     }
 

@@ -16,7 +16,7 @@ public:
 
     // Ground plane (static)
     physics::PlaneShape groundShape{Vector3r(0,0,1), Vector3r(0,1,0), (real_t)6.0, (real_t)6.0};
-    physics::RigidState groundState;
+    physics::BodyState groundState(physics::Pose(Vector3r::Zero()));
     engine.addStaticBody(groundShape, groundState);
 
         const real_t r = 0.075;
@@ -42,20 +42,19 @@ public:
         const real_t wall_thickness = 0.1;
         {
             physics::CubeShape wall1Shape{Vector3r((rows * dia) / 2.0 + r, wall_thickness / 2.0, (dia * std::sqrt(6.0)) / 3.0)};
-            physics::RigidState wall1State; wall1State.position = Vector3r((rows * dia) / 2.0 - r, -wall_thickness / 2.0 - r, (dia * std::sqrt(6.0)) / 6.0);
-            wall1State.setOrientation(Quaternion4r(Eigen::AngleAxis<real_t>(0.0, Vector3r::UnitZ())));
+            physics::BodyState wall1State(physics::Pose(Vector3r((rows * dia) / 2.0 - r, -wall_thickness / 2.0 - r, (dia * std::sqrt(6.0)) / 6.0), Quaternion4r(Eigen::AngleAxis<real_t>(0.0, Vector3r::UnitZ()))));
             physics::RigidProps wall1Props; engine.addRigidBody(wall1Shape, wall1State, wall1Props);
 
             physics::CubeShape wall2Shape{Vector3r((rows * dia) / 2.0 + r, wall_thickness / 2.0, (dia * std::sqrt(6.0)) / 3.0)};
             Vector3r wall2Center = Vector3r((rows * dia) / 4.0 - r, (rows * dia * std::sqrt(3.0)) / 4.0 + wall_thickness / 2.0 + r, (dia * std::sqrt(6.0)) / 6.0);
             wall2Center -= Vector3r(std::cos(M_PI / 3.0) * 1.25 * r, std::sin(M_PI / 3.0) * 1.25 * r, 0.0);
-            physics::RigidState wall2State; wall2State.position = wall2Center; wall2State.setOrientation(Quaternion4r(Eigen::AngleAxis<real_t>(M_PI / 3.0, Vector3r::UnitZ())));
+            physics::BodyState wall2State(physics::Pose(wall2Center, Quaternion4r(Eigen::AngleAxis<real_t>(M_PI / 3.0, Vector3r::UnitZ()))));
             physics::RigidProps wall2Props; engine.addRigidBody(wall2Shape, wall2State, wall2Props);
 
             physics::CubeShape wall3Shape{Vector3r((rows * dia) / 2.0 + r, wall_thickness / 2.0, (dia * std::sqrt(6.0)) / 3.0)};
             Vector3r wall3Center = Vector3r((rows * dia) * 3.0 / 4.0 - r / 2.0, (rows * dia * std::sqrt(3.0)) / 4.0 - wall_thickness / 2.0 - r, (dia * std::sqrt(6.0)) / 6.0);
             wall3Center += Vector3r(std::cos(M_PI / 3.0) * r * 1.25, std::sin(M_PI / 3.0) * r * 1.25, 0.0);
-            physics::RigidState wall3State; wall3State.position = wall3Center; wall3State.setOrientation(Quaternion4r(Eigen::AngleAxis<real_t>(-M_PI / 3.0, Vector3r::UnitZ())));
+            physics::BodyState wall3State(physics::Pose(wall3Center, Quaternion4r(Eigen::AngleAxis<real_t>(-M_PI / 3.0, Vector3r::UnitZ()))));
             physics::RigidProps wall3Props; engine.addRigidBody(wall3Shape, wall3State, wall3Props);
         }
 
@@ -65,12 +64,7 @@ public:
         // add cube that flies in from the side with rotation
         engine.addRigidBody(
             physics::CubeShape{Vector3r(0.25, 0.25, 0.25)},
-            physics::RigidState{
-                Vector3r(-2.0, 0.0, 1.25),
-                Vector3r(10.0, 0.0, 0.0),
-                Quaternion4r::Identity(),
-                Vector3r(40.0, 10.0, 70.0)
-            },
+            physics::BodyState{physics::Pose(Vector3r(-2.0, 0.0, 1.25), Quaternion4r::Identity()), Vector3r(10.0, 0.0, 0.0), Vector3r(40.0, 10.0, 70.0)},
             physics::RigidProps::withDensity(2000.0));
     }
 };

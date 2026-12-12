@@ -98,15 +98,15 @@ public:
         const Vector3r center(0.0, 0.0, m_dropHeight + cz);
 
         engine.addStaticBody(physics::CubeShape(Vector3r(cx + wallThickness, cy + wallThickness, halfThick)),
-            physics::RigidState(center + Vector3r(0.0, 0.0, -cz - halfThick)));
+            physics::BodyState(physics::Pose(center + Vector3r(0.0, 0.0, -cz - halfThick))));
         engine.addStaticBody(physics::CubeShape(Vector3r(halfThick, cy + wallThickness, cz)),
-            physics::RigidState(center + Vector3r(-cx - halfThick, 0.0, 0.0)));
+            physics::BodyState(physics::Pose(center + Vector3r(-cx - halfThick, 0.0, 0.0))));
         engine.addStaticBody(physics::CubeShape(Vector3r(halfThick, cy + wallThickness, cz)),
-            physics::RigidState(center + Vector3r(cx + halfThick, 0.0, 0.0)));
+            physics::BodyState(physics::Pose(center + Vector3r(cx + halfThick, 0.0, 0.0))));
         engine.addStaticBody(physics::CubeShape(Vector3r(cx, halfThick, cz)),
-            physics::RigidState(center + Vector3r(0.0, -cy - halfThick, 0.0)));
+            physics::BodyState(physics::Pose(center + Vector3r(0.0, -cy - halfThick, 0.0))));
         engine.addStaticBody(physics::CubeShape(Vector3r(cx, halfThick, cz)),
-            physics::RigidState(center + Vector3r(0.0, cy + halfThick, 0.0)));
+            physics::BodyState(physics::Pose(center + Vector3r(0.0, cy + halfThick, 0.0))));
 
         // Coil of bead centers inside the container, resting on its floor (top face at m_dropHeight). Turns
         // and layers are 2 r + clearance apart; the outermost turn keeps the clearance to the walls.
@@ -152,8 +152,8 @@ public:
         Vector3r beadCenter = path(beadTheta);
         Vector3r dir = (path(nextTheta(path, beadTheta, beadCenter, halfLength, rhoOut)) - beadCenter).normalized();
         while (true) {
-            const Quaternion4r rot = Eigen::Quaternion<real_t>::FromTwoVectors(Vector3r::UnitZ(), dir);
-            m_chainEntities.push_back(engine.addRigidBody(sphereShape, physics::RigidState(beadCenter, rot), capProps));
+            const Quaternion4r q_IB = Eigen::Quaternion<real_t>::FromTwoVectors(Vector3r::UnitZ(), dir);
+            m_chainEntities.push_back(engine.addRigidBody(sphereShape, physics::BodyState(physics::Pose(beadCenter, q_IB)), capProps));
 
             const Vector3r top = beadCenter + halfLength * dir;
             beadTheta = nextTheta(path, beadTheta, top, m_distanceBetweenCaps + halfLength, rhoOut);
@@ -197,7 +197,7 @@ public:
                 Vector3r dir = m_yeetHorizontalDir.normalized() * std::cos(angleRad) + Vector3r::UnitZ() * std::sin(angleRad);
 
                 auto endCapsule = m_chainEntities.back();
-                engine.applyForce(endCapsule, dir * (m_yeetForceMag * envelope), Vector3r::Zero());
+                engine.applyForce(endCapsule, dir * (m_yeetForceMag * envelope), physics::Basis::Inertial);
             }
         }
     }

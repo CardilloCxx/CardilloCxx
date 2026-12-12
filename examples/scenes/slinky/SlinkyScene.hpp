@@ -30,9 +30,9 @@ public:
             real_t x = stairOrigin.x() + (real_t)i * run;
             Vector3r halfExtents(run * (real_t)0.5, width * (real_t)0.5, thickness * (real_t)0.5);
             Vector3r pos(x + halfExtents.x(), 0, z - thickness * (real_t)0.5);
-            top_step = engine.addStaticBody(physics::CubeShape(halfExtents), physics::RigidState(pos));
-            // engine.addStaticBody(physics::SphereShape(thickness * (real_t)0.9), physics::RigidState(pos + Vector3r(0, 0, halfExtents.z())));
-            engine.addStaticBody(physics::ConeShape(thickness * 0.9, thickness * 1.5), physics::RigidState(pos + Vector3r(0, 0, thickness * 0.75 + halfExtents.z())));
+            top_step = engine.addStaticBody(physics::CubeShape(halfExtents), physics::BodyState(physics::Pose(pos)));
+            // engine.addStaticBody(physics::SphereShape(thickness * (real_t)0.9), physics::BodyState(physics::Pose(pos + Vector3r(0, 0, halfExtents.z()))));
+            engine.addStaticBody(physics::ConeShape(thickness * 0.9, thickness * 1.5), physics::BodyState(physics::Pose(pos + Vector3r(0, 0, thickness * 0.75 + halfExtents.z()))));
         }
 
         // Slinky parameters (plastic-like)
@@ -57,13 +57,13 @@ public:
         misc::HelixSpline helix(Vector3r::Zero(), Vector3r::UnitZ(), radius, pitch, (real_t)turns, Vector3r::UnitX());
 
         std::cout << "Creating slinky with " << segments << " segments, " << turns << " turns, pitch " << pitch << ", radius " << radius << "\n";
-        physics::RigidState stateDefaults(Vector3r(0.0,0.0,thickness * 0.5 + pitch * 0.5), Vector3r::Zero(),  Quaternion4r::Identity(), Vector3r(0.0,0.0,0.0), top_step, engine.ecs());
+        const physics::BodyState stateDefaults = engine.stateRelativeTo(top_step, physics::Pose(Vector3r(0.0, 0.0, thickness * 0.5 + pitch * 0.5)));
         physics::RigidProps props = physics::RigidProps::withDensity(density);
         auto ends = engine.createBeam(helix, section, springs, stateDefaults, props, segments, physics::BeamColliderMode::InterSegmentHull);
         m_slinky_end_entity = ends.second;
     
         // m_guide_entity = engine.addRigidBody(physics::SphereShape(radius * (real_t)0.001), 
-        //                                   physics::RigidState(ends.second), 
+        //                                   physics::BodyState(physics::Pose(ends.second)), 
         //                                   physics::RigidProps(1e10));
 
         // engine.setLinearVelocity(ends.second, Vector3r((real_t)-5.0, (real_t)0.0, (real_t)5.0));
@@ -73,11 +73,9 @@ public:
     }
 
     void updateScene(physics::PhysicsEngine& engine, real_t t) override {
-        auto A_IK = engine.ecs().get<C_Orientation>(m_slinky_end_entity).rotation;
-        
-        if (t < 0.28) engine.applyForce(m_slinky_end_entity, Vector3r(0.00, 0.0, 0.0), A_IK.transpose()* Vector3r(0.0, -0.015, 0.0));
+        if (t < 0.28) engine.applyMoment(m_slinky_end_entity, Vector3r(0.0, -0.015, 0.0), physics::Basis::Inertial);
 //         engine.setAngularVelocity(m_guide_entity, Vector3r(0.0, -0.1, 0.0));
-//         engine.applyForce(m_guide_entity, -engine.gravity() * engine.getMass(m_guide_entity).diagonal(), Vector3r::Zero());
+//         engine.applyForce(m_guide_entity, -engine.gravity() * engine.getMass(m_guide_entity).diagonal(), physics::Basis::Inertial);
     }
 
 private: 

@@ -22,12 +22,13 @@ class MeshGenerator {
         std::vector<Eigen::Vector2f> uvs;
 
         bool hasKinematics{false};
-        Vector3r center{Vector3r::Zero()};
-        Matrix33r R{Matrix33r::Identity()};
-        Vector3r vlin{Vector3r::Zero()};
-        Vector3r omega{Vector3r::Zero()};
-        Vector3r alin{Vector3r::Zero()};
-        Vector3r alpha{Vector3r::Zero()};
+        // Rigid-body kinematics, used for the vertex velocities and accelerations
+        Vector3r I_r_OC{Vector3r::Zero()};
+        Matrix33r A_IB{Matrix33r::Identity()};
+        Vector3r I_v_C{Vector3r::Zero()};
+        Vector3r B_omega_IB{Vector3r::Zero()};
+        Vector3r I_a_C{Vector3r::Zero()};
+        Vector3r B_psi_IB{Vector3r::Zero()};  // angular acceleration, body basis
         real_t entityPressure{(real_t)0};
 
         std::vector<Vector3r> perVertexVelocity;
@@ -44,7 +45,7 @@ class MeshGenerator {
 
     static void generateConeMesh(int segmentsCircumference, real_t radius, real_t height, std::vector<Vector3r>& vertices, std::vector<Eigen::Vector3i>& triangles);
 
-    // Extract a renderable mesh for a visual entity in world coordinates.
+    // Extract a renderable mesh for a visual entity, vertices in the inertial basis.
     // Returns false if the entity has no supported visual geometry.
     static bool buildEntityMesh(const World& sys, entt::entity e, EntityMesh& out);
 };

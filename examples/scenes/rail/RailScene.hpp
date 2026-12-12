@@ -19,18 +19,18 @@ public:
     const real_t groundHalfThickness = (real_t)0.01;
     const real_t groundHalfSize = (real_t)50.0;
     physics::CubeShape groundShape{Vector3r(groundHalfSize, groundHalfSize, groundHalfThickness)};
-    physics::RigidState groundState; groundState.position = Vector3r(0.0, 0.0, -groundHalfThickness); groundState.setOrientation(Quaternion4r::Identity());
+    physics::BodyState groundState(physics::Pose(Vector3r(0.0, 0.0, -groundHalfThickness), Quaternion4r::Identity()));
     engine.addStaticBody(groundShape, groundState);
 
         // Rail mesh as a static obstacle (long rail)
-    engine.addStaticBody(physics::MeshShape(std::string(CARDILLO_SOURCE_DIR) + "/res/meshes/rail.obj"), physics::RigidState(Vector3r(0,0,0))); // static
+    engine.addStaticBody(physics::MeshShape(std::string(CARDILLO_SOURCE_DIR) + "/res/meshes/rail.obj"), physics::BodyState(physics::Pose(Vector3r(0,0,0)))); // static
 
         // Wheel mesh as a dynamic rigid body
         const Vector3r linearVel(0.0, -1.0, 0.0);
         const real_t wheelRadius = (real_t)0.5;
         const real_t trackRadius = (real_t)10.0;
         const Vector3r angularVel(-linearVel.y() / wheelRadius, 0.0,  -linearVel.y() / trackRadius);
-    physics::RigidState s(Vector3r(-0.075, 0.0, 0.575), linearVel, Quaternion4r::Identity(), angularVel);
+    physics::BodyState s(physics::Pose(Vector3r(-0.075, 0.0, 0.575), Quaternion4r::Identity()), linearVel, angularVel);
     engine.addRigidBody(physics::MeshShape(std::string(CARDILLO_SOURCE_DIR) + "/res/meshes/train_wheel.obj"), s, physics::RigidProps((real_t)5.0));
     }
 };

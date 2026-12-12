@@ -4,7 +4,7 @@
 #include <cmath>
 #include <iostream>
 
-#include "../../rigid_body/rigid_body.hpp"
+#include "../body_kinematics.hpp"
 #include "trajectory.hpp"
 
 namespace cardillo {
@@ -17,37 +17,33 @@ void DerivedEntitySync::updateBeamElementEntity(World& world, entt::entity e) {
     auto& be = reg.get<C_BeamElement>(e);
     real_t newLen = be.l0;
 
-    auto getDesiredLengthBetween = [&](entt::entity a, entt::entity b) -> real_t {
-        if (!(reg.valid(a) && reg.valid(b))) {
-            std::cout << "Beam length: invalid entities a=" << (int)a << " b=" << (int)b << "\n";
+    auto getDesiredLengthBetween = [&](entt::entity e1, entt::entity e2) -> real_t {
+        if (!(reg.valid(e1) && reg.valid(e2))) {
+            std::cout << "Beam length: invalid entities e1=" << (int)e1 << " e2=" << (int)e2 << "\n";
         }
-        if (!reg.any_of<C_Position3>(a) || !reg.any_of<C_Position3>(b)) {
-            std::cout << "Beam length: missing positions a=" << reg.any_of<C_Position3>(a) << " b=" << reg.any_of<C_Position3>(b) << " for entities a=" << (int)a << " b=" << (int)b
+        if (!reg.any_of<C_Position3>(e1) || !reg.any_of<C_Position3>(e2)) {
+            std::cout << "Beam length: missing positions e1=" << reg.any_of<C_Position3>(e1) << " e2=" << reg.any_of<C_Position3>(e2) << " for entities e1=" << (int)e1 << " e2=" << (int)e2
                       << "\n";
         }
-        if (!reg.any_of<C_Orientation>(a) || !reg.any_of<C_Orientation>(b)) {
-            std::cout << "Beam length: missing orientations a=" << reg.any_of<C_Orientation>(a) << " b=" << reg.any_of<C_Orientation>(b) << " for entities a=" << (int)a
-                      << " b=" << (int)b << "\n";
+        if (!reg.any_of<C_Orientation>(e1) || !reg.any_of<C_Orientation>(e2)) {
+            std::cout << "Beam length: missing orientations e1=" << reg.any_of<C_Orientation>(e1) << " e2=" << reg.any_of<C_Orientation>(e2) << " for entities e1=" << (int)e1
+                      << " e2=" << (int)e2 << "\n";
         }
-        if (reg.valid(a) && reg.valid(b) && reg.any_of<C_Position3>(a) && reg.any_of<C_Position3>(b) && reg.any_of<C_Orientation>(a) &&
-            reg.any_of<C_Orientation>(b)) {
-            const auto& pa = reg.get<C_Position3>(a).value;
-            const auto& pb = reg.get<C_Position3>(b).value;
-            auto r_AB = pb - pa;
-            // Reuse the RigidState.rotation already cached by RigidBody::updateState() earlier this
-            // step (see updateEntities()) instead of recomputing toRotationMatrix() here.
-            const auto R_A = RigidBody::getState(reg, a).rotation();
-            const auto R_B = RigidBody::getState(reg, b).rotation();
+        if (reg.valid(e1) && reg.valid(e2) && reg.any_of<C_Position3>(e1) && reg.any_of<C_Position3>(e2) && reg.any_of<C_Orientation>(e1) &&
+            reg.any_of<C_Orientation>(e2)) {
+            const Pose pose1 = readPose(reg, e1);
+            const Pose pose2 = readPose(reg, e2);
+            const Vector3r I_r_C1C2 = pose2.position() - pose1.position();
 
             // Beam nodes carry the beam tangent on their body x-axis for every collider shape
-            // (capsules map their own z-axis onto it via localRotation).
-            auto e_Ax = R_A.col(0);
-            auto e_Bx = R_B.col(0);
-            real_t base = r_AB.norm();
+            // (capsules map the z-axis of their shape basis onto it via A_BS).
+            const Vector3r I_ex1 = pose1.transformationMatrix().col(0);
+            const Vector3r I_ex2 = pose2.transformationMatrix().col(0);
+            real_t base = I_r_C1C2.norm();
             if (base > (real_t)0) {
-                auto r_hat = r_AB.normalized();
-                real_t d1 = std::clamp(e_Ax.dot(r_hat), (real_t)-1, (real_t)1);
-                real_t d2 = std::clamp(e_Bx.dot(r_hat), (real_t)-1, (real_t)1);
+                const Vector3r I_e = I_r_C1C2.normalized();
+                real_t d1 = std::clamp(I_ex1.dot(I_e), (real_t)-1, (real_t)1);
+                real_t d2 = std::clamp(I_ex2.dot(I_e), (real_t)-1, (real_t)1);
                 real_t s1 = std::sqrt(std::max((real_t)0, (real_t)1 - d1 * d1));
                 real_t s2 = std::sqrt(std::max((real_t)0, (real_t)1 - d2 * d2));
                 real_t base_angle = std::atan2(s1 + s2, d1 + d2);
@@ -88,17 +84,10 @@ void DerivedEntitySync::updateBeamElementEntity(World& world, entt::entity e) {
     if (auto* cyl = reg.try_get<C_Collider_Cylinder>(e)) cyl->halfLength = half;
 }
 
-void DerivedEntitySync::refreshRigidStates(World& world) {
-    auto& reg = world.ecs();
-    for (auto e : reg.view<const C_Position3>()) RigidBody::updateState(reg, e);
-}
-
 void DerivedEntitySync::updateEntities(World& world, real_t dt, real_t evalOffset) {
     auto& reg = world.ecs();
 
     Trajectory::update(world, dt, evalOffset);
-
-    refreshRigidStates(world);
 
     for (auto e : reg.view<C_BeamElement, const C_Position3>()) updateBeamElementEntity(world, e);
 }

@@ -6,71 +6,70 @@ classes in ``physics/assets/``. Rigid bodies, static bodies, point masses,
 and height fields all return an ``entt::entity`` that you keep around to pass
 to constraint factories, trajectory setters, and state queries.
 
-RigidState
-~~~~~~~~~~
+Pose and BodyState
+~~~~~~~~~~~~~~~~~~
 
-:cpp:struct:`RigidState <cardillo::physics::RigidState>` describes where a body
-starts in the inertial system and how fast it is moving:
+:cpp:class:`Pose <cardillo::physics::Pose>` holds where a body is: the position ``I_r_OC`` of its center
+of mass C relative to the inertial origin O (inertial basis, metres) and its orientation, the
+transformation matrix ``A_IB`` from body-basis to inertial-basis coordinates and its unit quaternion
+``q_IB``. The quaternion is normalised when it is set; a non-finite or zero quaternion gives the identity.
+
+:cpp:class:`BodyState <cardillo::physics::BodyState>` adds how the body moves: the velocity ``I_v_C`` of
+the center of mass (inertial basis, m/s) and the angular velocity ``B_omega_IB`` (body basis, rad/s).
+Both can be read and set in either basis, ``Basis::Inertial`` or ``Basis::Body``.
 
 .. list-table::
    :header-rows: 1
-   :widths: 25 50 55
+   :widths: 40 60
 
-   * - Field
-     - Default
+   * - Accessor
      - Meaning
-   * - ``position``
-     - ``(0, 0, 0)``
-     - Inertial-frame centre-of-mass position in metres.
-   * - ``orientation``
-     - ``Identity``
-     - Inertial-frame orientation as a unit quaternion
-       (``Eigen::Quaternion<real_t>``).
-   * - ``rotation``
-     - ``Identity``
-     - 3x3 rotation matrix derived from ``orientation``. The named constructors
-       keep this in sync automatically; if you assign ``orientation`` directly
-       you must update ``rotation`` as well (or prefer the constructors).
-   * - ``linearVelocity``
-     - ``(0, 0, 0)``
-     - Inertial-frame linear velocity in m/s.
-   * - ``angularVelocity``
-     - ``(0, 0, 0)``
-     - Body Basis angular velocity in rad/s.
+   * - ``position()``
+     - ``I_r_OC``, center-of-mass position, inertial basis.
+   * - ``quaternion()``
+     - ``q_IB``, unit quaternion of the orientation.
+   * - ``transformationMatrix()``
+     - ``A_IB``, transformation matrix from body-basis to inertial-basis coordinates.
+   * - ``bodyPointToInertial(B_r_CP)`` / ``inertialPointToBody(I_r_OP)``
+     - Converts a point between the body (relative to C) and the inertial basis (relative to O).
+   * - ``bodyVectorToInertial(B_a)`` / ``inertialVectorToBody(I_a)``
+     - Converts the coordinates of a vector between the bases.
+   * - ``linearVelocity(Basis)`` (BodyState)
+     - Velocity of the center of mass in the given basis.
+   * - ``angularVelocity(Basis)`` (BodyState)
+     - Angular velocity of the body in the given basis.
+   * - ``pointVelocity(B_r_CP, Basis)`` (BodyState)
+     - Velocity of the body-fixed point P in the given basis.
 
-``RigidState`` provides several convenience constructors so you rarely need
-to set every field manually:
+Bodies are created from a ``BodyState``:
 
 .. code-block:: cpp
 
    using namespace cardillo::physics;
 
-   // Position only
-   RigidState s1(Vector3r(0, 0, 1));
+   // Position only (identity orientation, at rest)
+   BodyState s1(Pose(Vector3r(0, 0, 1)));
 
    // Position + orientation
-   RigidState s2(Vector3r(0, 0, 1),
-                 Quaternion4r(AngleAxis3r(M_PI / 4, Vector3r::UnitZ())));
+   BodyState s2(Pose(Vector3r(0, 0, 1), Quaternion4r(AngleAxis3r(M_PI / 4, Vector3r::UnitZ()))));
 
-   // Position + linear velocity + orientation
-   RigidState s3(Vector3r(0, 0, 1),
-                 Vector3r(0, 0, -0.5),
-                 Quaternion4r::Identity());
+   // Pose + velocity of the center of mass (inertial basis) + angular velocity (body basis)
+   BodyState s3(Pose(Vector3r(0, 0, 1)), Vector3r(0, 0, -0.5), Vector3r(0, 1, 0));
 
-   // Full specification: position, linear velocity, orientation, angular velocity
-   RigidState s4(Vector3r(0, 0, 1),
-                 Vector3r(0, 0, -0.5),
-                 Quaternion4r::Identity(),
-                 Vector3r(0, 1, 0));
+   // Angular velocity given in the inertial basis
+   BodyState s4(Pose(Vector3r(0, 0, 1), q_IB));
+   s4.setAngularVelocity(I_omega, Basis::Inertial);
 
-   // Expressed relative to another entity's frame
-   RigidState s5(localPos, localVel, localQuat, localOmega, parentEntity, registry);
+   // Moving rigidly with another body: pose relative to the reference's center of mass and basis
+   BodyState s5 = engine.stateRelativeTo(parentEntity, Pose(B_r_CP, q_rel));
+
+The state of an existing body is read with ``engine.getPose(e)`` and ``engine.getBodyState(e)``.
 
 .. note::
-   For mesh-based bodies the factory recomputes the world position and
-   orientation from the mesh's principal-axes frame. The values you pass in
-   ``RigidState`` are treated as an offset from the model origin, not the
-   centre of mass.
+   For mesh-based bodies the factory recomputes the position and
+   orientation from the mesh's principal-axes basis. The pose you pass in
+   the ``BodyState`` is that of the model origin, not of the
+   center of mass.
 
 RigidProps
 ~~~~~~~~~~
@@ -163,7 +162,7 @@ Inertia: :math:`I = \frac{2}{5} m r^2` along all axes.
 ~~~~~~~~~~~~
 
 A cylinder capped with two hemispheres. The long axis runs along the body's
-local **z-axis**. Rotate the body's ``orientation`` to align it in inertial space.
+local **z-axis**. Rotate the body's ``orientation`` to align it in the inertial basis.
 
 .. code-block:: cpp
 
@@ -242,7 +241,7 @@ Typically used with :cpp:func:`addStaticBody() <cardillo::physics::PhysicsEngine
    * - Field
      - Meaning
    * - ``normal``
-     - Inertial-space outward normal direction (the "above" side of the plane).
+     - Outward normal direction, inertial basis (the "above" side of the plane).
    * - ``up``
      - Up direction for the visual quad, used to orient the rendered mesh.
    * - ``sizeX``
@@ -305,10 +304,10 @@ multiple bodies without re-loading.
        patches like the primitives.
 
 .. note::
-   For dynamic mesh bodies, ``RigidState::position`` is interpreted as an
-   offset from the model's mesh origin, and the actual world position/orientation
-   are adjusted by the mesh's computed centre-of-mass offset and principal-axes
-   rotation.
+   For dynamic mesh bodies, the position of the ``BodyState`` is interpreted as an
+   offset from the model's mesh origin, and the actual position/orientation
+   are adjusted by the mesh's computed centre-of-mass offset and the transformation to the
+   principal-axes basis.
 
 Dynamic vs. static bodies
 --------------------------
@@ -336,7 +335,7 @@ detection but never moves under forces or constraints.
 
    entt::entity floor = engine.addStaticBody(
        PlaneShape(Vector3r::UnitZ(), Vector3r::UnitY(), 10, 10),
-       RigidState{});  // at origin, default orientation
+       BodyState{});  // at origin, default orientation
 
 Other body types
 ----------------
@@ -364,7 +363,7 @@ A static terrain surface loaded from an OpenEXR file.
 .. code-block:: cpp
 
    entt::entity hf = engine.addObstacleHeightField(
-       Vector3r position,         // world position of the field's origin
+       Vector3r position,         // position of the field's origin, inertial basis
        Quaternion4r orientation,  // orientation of the field
        std::string exrPath,       // path to the .exr file
        real_t x_dim,              // physical width of the field (metres)

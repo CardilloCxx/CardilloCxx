@@ -22,7 +22,7 @@ public:
         using namespace cardillo;
 
         // Static ground
-        auto floor = engine.addStaticBody(physics::CubeShape(Vector3r(5.0, 5.0, 0.1)), physics::RigidState(Vector3r(0, 0, -0.1)));
+        auto floor = engine.addStaticBody(physics::CubeShape(Vector3r(5.0, 5.0, 0.1)), physics::BodyState(physics::Pose(Vector3r(0, 0, -0.1))));
 
         const int nx = 1;
         const int ny = 3;
@@ -40,15 +40,15 @@ public:
         const real_t rollerOffsetY = plateHalfWidth * (real_t)0.4;
 
         const real_t styrofoamRho = (real_t)50.0; // approximate density for styrofoam
-        engine.addRigidBody(physics::CapsuleShape(rollerR, rollerHalfL), physics::RigidState(Vector3r(0.0, -rollerOffsetY, rollerR), rollerQ), physics::RigidProps(0.015));
-        engine.addRigidBody(physics::CapsuleShape(rollerR, rollerHalfL), physics::RigidState(Vector3r(0.0, rollerOffsetY, rollerR), rollerQ), physics::RigidProps(0.015)); 
+        engine.addRigidBody(physics::CapsuleShape(rollerR, rollerHalfL), physics::BodyState(physics::Pose(Vector3r(0.0, -rollerOffsetY, rollerR), rollerQ)), physics::RigidProps(0.015));
+        engine.addRigidBody(physics::CapsuleShape(rollerR, rollerHalfL), physics::BodyState(physics::Pose(Vector3r(0.0, rollerOffsetY, rollerR), rollerQ)), physics::RigidProps(0.015)); 
 
         // Sheet resting on rollers
         const real_t sheetThickness = (real_t)0.0025;
         const Vector3r sheetHalfExt(plateHalfLength, plateHalfWidth, sheetThickness);
         const real_t sheetCenterZ = 2* rollerR + sheetThickness + (real_t)0.001; // lifted slightly above roller top
         m_sheet = engine.addRigidBody(            physics::CubeShape(sheetHalfExt),
-            physics::RigidState(Vector3r(0, 0, sheetCenterZ)),
+            physics::BodyState(physics::Pose(Vector3r(0, 0, sheetCenterZ))),
             physics::RigidProps::withDensity(styrofoamRho));
         engine.track(m_sheet, "sheet");    
 
@@ -84,16 +84,16 @@ public:
 
                 physics::MeshShape bodyShape(std::string(CARDILLO_SOURCE_DIR) + "/res/meshes/metronome.obj", true);
                 auto body = engine.addRigidBody(                    bodyShape,
-                    physics::RigidState(pos),
+                    physics::BodyState(physics::Pose(pos)),
                     physics::RigidProps((real_t)0.015)); // 100g body
 
                 physics::MeshShape leverShape(std::string(CARDILLO_SOURCE_DIR) + "/res/meshes/metronome_lever.obj", true);
                 auto lever = engine.addRigidBody(                    leverShape,
-                    physics::RigidState(pos, Vector3r(0, 0, 0)),
+                    physics::BodyState(physics::Pose(pos), Vector3r(0, 0, 0)),
                     physics::RigidProps((real_t)0.05)); // metal lever
 
-                const Vector3r hingeWorld = pos + hingeLocal; // offset from bottom-center in world frame
-                physics::JointFrame jf = physics::JointFrame::fromAxis(hingeWorld, Vector3r::UnitX());
+                const Vector3r hingeInertial = pos + hingeLocal; // offset from bottom-center, inertial basis
+                physics::JointFrame jf = physics::JointFrame::fromAxis(hingeInertial, Vector3r::UnitX());
                 engine.addHingeConstraint(body, lever, jf, hingeK, hingeD);
                 engine.disableCollisionBetween(body, lever);
                 engine.track(lever, "lever_" + std::to_string(ix) + "_" + std::to_string(iy));
@@ -121,8 +121,8 @@ public:
                 entt::entity lever = m_levers[(size_t)idx];
                 real_t kickForce = kickVelocity * engine.getMass(lever)(0, 0) / engine.timeStep();
                 if (engine.ecs().valid(lever)) {
-                    engine.applyForce(lever, Vector3r((real_t)0.0, kickForce, (real_t)0.0), Vector3r::Zero());
-                    engine.applyForce(m_sheet, Vector3r((real_t)0.0, -kickForce, (real_t)0.0), Vector3r::Zero()); // reaction on sheet
+                    engine.applyForce(lever, Vector3r((real_t)0.0, kickForce, (real_t)0.0), physics::Basis::Inertial);
+                    engine.applyForce(m_sheet, Vector3r((real_t)0.0, -kickForce, (real_t)0.0), physics::Basis::Inertial); // reaction on sheet
                     std::printf("[Metronome] Kick lever %d at t=%.3f with Fy=%.3f N\n", idx, (double)t, (double)kickForce);
                 }
             }

@@ -35,7 +35,7 @@ public:
             const real_t z = half.z() + (real_t)1.999 * half.z() * (real_t)k;
             x += (half.x() / (nLevels - k) ) - eps;
 
-            auto state = physics::RigidState( Vector3r(x, 0.0, z) );
+            auto state = physics::BodyState(physics::Pose(Vector3r(x, 0.0, z)));
             auto props = physics::RigidProps::withDensity(density);
 
             auto entity = engine.addRigidBody(blockShape, state, props);
@@ -47,7 +47,7 @@ public:
             const real_t z = half.z() + (real_t)1.999 * half.z() * (real_t)k;
             x += (half.x() / (nLevels - k) ) + eps;
 
-            auto state = physics::RigidState( Vector3r(x, 0.0, z) );
+            auto state = physics::BodyState(physics::Pose(Vector3r(x, 0.0, z)));
             auto props = physics::RigidProps::withDensity(density);
 
             auto entity = engine.addRigidBody(blockShape, state, props);

@@ -61,7 +61,7 @@ Code
 
        const entt::entity pivot = engine.addStaticBody(
            CubeShape(Vector3r(0.03, 0.03, 0.03)),
-           RigidState{});
+           BodyState{});
 
        const Vector3r position(
            pivotToCom * std::sin(angle),
@@ -71,11 +71,10 @@ Code
        const Quaternion4r orientation(
            Eigen::AngleAxis<real_t>(-angle, Vector3r::UnitY()));
 
-       const RigidState armState(
-           position,
-           Vector3r::Zero(),
-           orientation,
-           Vector3r(0.0, initialOmega, 0.0));
+       const BodyState armState(
+           Pose(position, orientation),
+           Vector3r::Zero(),                      // velocity of the center of mass, inertial basis
+           Vector3r(0.0, initialOmega, 0.0));     // angular velocity, body basis
 
        const entt::entity arm = engine.addRigidBody(
            CapsuleShape(radius, halfLength),
