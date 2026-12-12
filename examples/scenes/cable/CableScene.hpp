@@ -25,12 +25,12 @@ public:
 
         // Add a ground plane somewhat below the jack to catch the longer cable
         physics::CubeShape groundShape(Vector3r(10.0, 10.0, 0.1));
-        engine.addStaticBody(groundShape, physics::RigidState(Vector3r(0.0, 0.0, -0.5)));
+        engine.addStaticBody(groundShape, physics::BodyState(physics::Pose(Vector3r(0.0, 0.0, -0.5))));
 
         physics::MeshShape jackShape(std::string(CARDILLO_SOURCE_DIR) + "/res/meshes/ethernet_jack.obj");
         jackShape.use_bbox_collider = true;
 
-        engine.addStaticBody(jackShape, physics::RigidState(Vector3r::Zero()));
+        engine.addStaticBody(jackShape, physics::BodyState(physics::Pose(Vector3r::Zero())));
 
         Vector3r loosePortPos(-0.3, -0.5, 0.0);
         Vector3r initialPlugPos(-0.6, 0.0, 0.0);
@@ -57,7 +57,7 @@ public:
         
         // The cable enters from -Z in untransformed space. 
         Quaternion4r initialPlugRot = Eigen::Quaternion<real_t>::FromTwoVectors(-Vector3r::UnitX(), -cableEndSample.tangent);
-        entt::entity movingPlug = engine.addRigidBody(plugShape, physics::RigidState(initialPlugPos, initialPlugRot), movingPlugProps);
+        entt::entity movingPlug = engine.addRigidBody(plugShape, physics::BodyState(physics::Pose(initialPlugPos, initialPlugRot)), movingPlugProps);
 
         // Define the insertion trajectory via a spline
         std::vector<Vector3r> trajPoints = {
@@ -89,7 +89,7 @@ public:
         
         // At the start of the spline, the cable runs in the +tangent direction.
         Quaternion4r looseRot = Eigen::Quaternion<real_t>::FromTwoVectors(-Vector3r::UnitX(), cableStartSample.tangent);
-        entt::entity loosePort = engine.addRigidBody(plugShape, physics::RigidState(loosePortPos, looseRot), loosePortProps);
+        entt::entity loosePort = engine.addRigidBody(plugShape, physics::BodyState(physics::Pose(loosePortPos, looseRot)), loosePortProps);
 
         const real_t r_cable = (real_t)0.003;
         const auto cableSection = physics::BeamCrossSection::round(r_cable);
@@ -98,7 +98,7 @@ public:
         cableSprings.relaxedInStraightConfiguration();
         
         physics::RigidProps cableProps = physics::RigidProps::withDensity((real_t)1200.0);
-        physics::RigidState stateDefaults(Vector3r::Zero(), Vector3r::Zero(), Quaternion4r::Identity());
+        physics::BodyState stateDefaults;
 
         const size_t cableSegments = 320;
         auto cableEnds = engine.createBeam(cableSpline, cableSection, cableSprings, stateDefaults, cableProps, cableSegments,

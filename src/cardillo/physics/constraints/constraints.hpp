@@ -6,8 +6,7 @@
 #include <limits>
 #include <optional>
 #include "../../misc/types.hpp"
-#include "../../rigid_body/rigid_body.hpp"
-#include "../../rigid_body/transformations.hpp"
+#include "../body_kinematics.hpp"
 #include "../world.hpp"
 
 namespace cardillo {
@@ -18,13 +17,14 @@ using Row6r = Matrixr<1, 6>;
 
 // Multi-row constraint result with dense row-storage for cleaner assembly
 struct ConstraintResult {
-    entt::entity a{entt::null};
-    entt::entity b{entt::null};
-    // Each W* is N x 6 (rows = scalar constraint rows)
-    MatrixXXr WgA;
-    MatrixXXr WgB;
-    MatrixXXr WgammaA;
-    MatrixXXr WgammaB;
+    entt::entity entity1{entt::null};
+    entt::entity entity2{entt::null};
+    // Force directions of body 1 and body 2: each W* is 6 x N (columns = scalar constraint rows;
+    // velocity rows: I_v_C, then B_omega_IB)
+    MatrixXXr Wg1;
+    MatrixXXr Wg2;
+    MatrixXXr Wgamma1;
+    MatrixXXr Wgamma2;
     VectorXr Crows;  // size N (compliances per spring row)
     VectorXr Arows;  // size N (compliances per damper row)
 
@@ -34,23 +34,26 @@ struct ConstraintResult {
     std::vector<bool> a_used;
 };
 
-/// Describes the position and orientation of a joint in a reference frame.
-/// When @p ref is empty all values are in world (inertial) frame.
-/// Column 0 of @p A_refJ is the primary (hinge) axis for revolute joints.
+/// Describes the position and orientation of a joint frame J relative to a reference frame R. The letter R
+/// names both the origin and the basis of the reference frame: the center of mass and the body basis of
+/// the body @p ref or, when @p ref is empty, the inertial frame (R = O as point, R = I as basis).
+/// Column 0 of @p A_RJ is the primary (hinge) axis for revolute joints.
 struct JointFrame {
-    /// Joint origin in the reference frame (metres).
-    Vector3r r_refJ{Vector3r::Zero()};
-    /// Joint orientation in the reference frame. Column 0 is the hinge/primary axis.
-    Matrix33r A_refJ{Matrix33r::Identity()};
-    /// Optional reference entity whose frame defines r_refJ and A_refJ. Empty = world frame.
+    /// Joint origin J relative to the origin R of the reference frame, basis R (metres).
+    Vector3r R_r_RJ{Vector3r::Zero()};
+    /// Transformation matrix A_RJ from joint-basis to reference-basis coordinates. Column 0 is the hinge/primary axis.
+    Matrix33r A_RJ{Matrix33r::Identity()};
+    /// Optional reference entity whose frame defines R_r_RJ and A_RJ. Empty = inertial frame.
     std::optional<entt::entity> ref{std::nullopt};
 
     JointFrame() = default;
     JointFrame(entt::entity ref_) : ref(ref_) {}
 
-    static JointFrame fromAxis(const Vector3r& p, const Vector3r& xAxis, std::optional<entt::entity> ref = std::nullopt) {
+    /// Joint frame with origin R_r_RJ whose x-axis (hinge axis) is @p xAxis, both given in the reference frame R;
+    /// the y- and z-axes complete an orthonormal basis.
+    static JointFrame fromAxis(const Vector3r& R_r_RJ, const Vector3r& xAxis, std::optional<entt::entity> ref = std::nullopt) {
         JointFrame jf;
-        jf.r_refJ = p;
+        jf.R_r_RJ = R_r_RJ;
         jf.ref = ref;
 
         Vector3r yAxis = Vector3r::UnitY();
@@ -59,73 +62,70 @@ struct JointFrame {
         }
         Vector3r zAxis = xAxis.cross(yAxis).normalized();
         Vector3r yAxis_orth = zAxis.cross(xAxis).normalized();
-        Matrix33r R;
-        R.col(0) = xAxis.normalized();
-        R.col(1) = yAxis_orth;
-        R.col(2) = zAxis;
-        jf.A_refJ = R;
+        jf.A_RJ.col(0) = xAxis.normalized();
+        jf.A_RJ.col(1) = yAxis_orth;
+        jf.A_RJ.col(2) = zAxis;
         return jf;
     }
-    JointFrame(const Vector3r& p, const Matrix33r& R = Matrix33r::Identity(), std::optional<entt::entity> ref_ = std::nullopt) : r_refJ(p), A_refJ(R), ref(ref_) {}
+    JointFrame(const Vector3r& R_r_RJ_, const Matrix33r& A_RJ_ = Matrix33r::Identity(), std::optional<entt::entity> ref_ = std::nullopt) : R_r_RJ(R_r_RJ_), A_RJ(A_RJ_), ref(ref_) {}
 };
 
-// Joint-frame description shared by all constraints; attachment data for A/B.
+// Joint frame J seen from body 1 and from body 2, taken from the reference configuration.
 struct JointProperties {
     JointProperties() = default;
 
-    explicit JointProperties(entt::registry& reg, entt::entity A, entt::entity B, const JointFrame& jf) : entityA(A), entityB(B) {
-        const auto inertial = RigidBody::RigidState::inertial();
-        const auto refState = jf.ref.has_value() ? RigidBody::getState(reg, *jf.ref) : inertial;
+    explicit JointProperties(entt::registry& reg, entt::entity e1, entt::entity e2, const JointFrame& jf) : entity1(e1), entity2(e2) {
+        // Pose of the reference frame R: I_r_OR and A_IR (identity for the inertial frame).
+        const Pose refPose = jf.ref.has_value() ? readPose(reg, *jf.ref) : Pose::identity();
+        const Pose pose1 = readPose(reg, e1);
+        const Pose pose2 = readPose(reg, e2);
 
-        const auto stateA = RigidBody::getState(reg, A);
-        const auto stateB = RigidBody::getState(reg, B);
+        const Vector3r I_r_OJ = refPose.bodyPointToInertial(jf.R_r_RJ);  // I_r_OR + A_IR R_r_RJ
+        B1_r_C1J = pose1.inertialPointToBody(I_r_OJ);
+        B2_r_C2J = pose2.inertialPointToBody(I_r_OJ);
 
-        K1_r_S1J = transform::point(jf.r_refJ, refState, stateA);
-        K2_r_S2J = transform::point(jf.r_refJ, refState, stateB);
+        // A_BiJ = A_IBi^T A_IR A_RJ
+        const Matrix33r A_IR = refPose.transformationMatrix();
+        A_B1J = pose1.transformationMatrix().transpose() * A_IR * jf.A_RJ;
+        A_B2J = pose2.transformationMatrix().transpose() * A_IR * jf.A_RJ;
 
-        A_K1J = transform::rotation(jf.A_refJ, refState, stateA);
-        A_K2J = transform::rotation(jf.A_refJ, refState, stateB);
-
-        // Precompute local skew matrices
-        K1_r_S1J_skew = SkewSymmetricMatrix3r(K1_r_S1J);
-        K2_r_S2J_skew = SkewSymmetricMatrix3r(K2_r_S2J);
+        B1_r_C1J_skew = SkewSymmetricMatrix3r(B1_r_C1J);
+        B2_r_C2J_skew = SkewSymmetricMatrix3r(B2_r_C2J);
     }
 
-    // Joint position and orientation in the chosen reference frame
-    Vector3r K1_r_S1J{Vector3r::Zero()};     // Joint pos in body A frame from S1
-    Vector3r K2_r_S2J{Vector3r::Zero()};     // Joint pos in body B frame from S2
-    // Joint orientation in body A's and body B's frame (both constant, taken from the reference
-    // configuration, analogous to K1_r_S1J/K2_r_S2J). A_IJ1 = A_IK1*A_K1J and A_IJ2 = A_IK2*A_K2J
-    // describe the same joint frame J via body A and via body B; they coincide as long as the
+    Vector3r B1_r_C1J{Vector3r::Zero()};  // joint origin J relative to the center of mass C1, body basis B1
+    Vector3r B2_r_C2J{Vector3r::Zero()};  // joint origin J relative to the center of mass C2, body basis B2
+    // Joint basis seen from body 1 and from body 2 (both constant, taken from the reference
+    // configuration, analogous to B1_r_C1J/B2_r_C2J). A_IJ1 = A_IB1 A_B1J and A_IJ2 = A_IB2 A_B2J
+    // describe the same joint basis J via body 1 and via body 2; they coincide as long as the
     // rotational rows are satisfied, and their mismatch is what the rotational position error measures.
-    Matrix33r A_K1J{Matrix33r::Identity()};  // Joint orientation that maps J via body A
-    Matrix33r A_K2J{Matrix33r::Identity()};  // Joint orientation that maps J via body B
-    Matrix33r K1_r_S1J_skew{Matrix33r::Zero()};
-    Matrix33r K2_r_S2J_skew{Matrix33r::Zero()};
+    Matrix33r A_B1J{Matrix33r::Identity()};
+    Matrix33r A_B2J{Matrix33r::Identity()};
+    Matrix33r B1_r_C1J_skew{Matrix33r::Zero()};
+    Matrix33r B2_r_C2J_skew{Matrix33r::Zero()};
 
-    // Compute current joint offset g in joint frame from world attachments
-    Vector3r compute_g(const Vector3r& r_OA, const Vector3r& r_OB, const Matrix33r& A_IK1, const Matrix33r& A_IK2) const {
-        const Vector3r r_S1_world = A_IK1 * K1_r_S1J;
-        const Vector3r r_OJ1_world = r_OA + r_S1_world;
-        const Vector3r r_S2_world = A_IK2 * K2_r_S2J;
-        const Vector3r r_OJ2_world = r_OB + r_S2_world;
-        const Matrix33r A_IJ = A_IK1 * A_K1J;
-        return A_IJ.transpose() * (r_OJ2_world - r_OJ1_world);
+    // Joint offset J1_g = A_IJ1^T (I_r_OJ2 - I_r_OJ1) in the joint basis J1 of body 1, with
+    // I_r_OJi = I_r_OCi + A_IBi Bi_r_CiJ the joint origin attached to body i.
+    Vector3r compute_g(const Vector3r& I_r_OC1, const Vector3r& I_r_OC2, const Matrix33r& A_IB1, const Matrix33r& A_IB2) const {
+        const Vector3r I_r_OJ1 = I_r_OC1 + A_IB1 * B1_r_C1J;
+        const Vector3r I_r_OJ2 = I_r_OC2 + A_IB2 * B2_r_C2J;
+        const Matrix33r A_IJ1 = A_IB1 * A_B1J;
+        return A_IJ1.transpose() * (I_r_OJ2 - I_r_OJ1);
     }
 
-    entt::entity entityA{entt::null};
-    entt::entity entityB{entt::null};
+    entt::entity entity1{entt::null};
+    entt::entity entity2{entt::null};
 };
 
-// Base pattern: stores registry, entities and attachment points and shared helpers
+// Base pattern: stores registry, the two bodies, their attachment points and shared helpers
 class ConstraintPattern {
    public:
-    ConstraintPattern(entt::registry& reg, entt::entity a, entt::entity b, index_t numRows);
+    ConstraintPattern(entt::registry& reg, entt::entity e1, entt::entity e2, index_t numRows);
 
     virtual ~ConstraintPattern() = default;
 
-    entt::entity entityA() const { return m_a; }
-    entt::entity entityB() const { return m_b; }
+    entt::entity entity1() const { return m_entity1; }
+    entt::entity entity2() const { return m_entity2; }
 
     // Compute the constraint data ready for assembly
     virtual ConstraintResult getConstraint() const = 0;
@@ -140,56 +140,58 @@ class ConstraintPattern {
     virtual void setLinearVelocity(const Vector3r& /*v*/) { std::cerr << "Warning: setLinearVelocity not implemented for this constraint pattern" << std::endl; }
     virtual void setAngularVelocity(const Vector3r& /*w*/) { std::cerr << "Warning: setAngularVelocity not implemented for this constraint pattern" << std::endl; }
 
-    bool getAttachPointsWorld(Vector3r& xA, Vector3r& xB) const;
+    /// Current attachment points I_r_OP1 and I_r_OP2 of body 1 and body 2, inertial basis.
+    bool getAttachPointsInertial(Vector3r& I_r_OP1, Vector3r& I_r_OP2) const;
 
    protected:
-    // Helper to fetch world transforms and attachment points
-    struct WorldAttachments {
-        Vector3r xA{Vector3r::Zero()};
-        Vector3r xB{Vector3r::Zero()};
-        Vector3r rA_world{Vector3r::Zero()};
-        Vector3r rB_world{Vector3r::Zero()};
-        Vector3r pA{Vector3r::Zero()};
-        Vector3r pB{Vector3r::Zero()};
-        Matrix33r RA{Matrix33r::Identity()};
-        Matrix33r RB{Matrix33r::Identity()};
-        Quaternion4r qA{Quaternion4r::Identity()};
-        Quaternion4r qB{Quaternion4r::Identity()};
+    // Current poses of both bodies and their attachment points P1, P2
+    struct Attachments {
+        Quaternion4r q_IB1{Quaternion4r::Identity()};
+        Quaternion4r q_IB2{Quaternion4r::Identity()};  // in the hemisphere of q_IB1
+        Matrix33r A_IB1{Matrix33r::Identity()};
+        Matrix33r A_IB2{Matrix33r::Identity()};
+        Vector3r I_r_OC1{Vector3r::Zero()};   // centers of mass
+        Vector3r I_r_OC2{Vector3r::Zero()};
+        Vector3r I_r_C1P1{Vector3r::Zero()};  // attachment points relative to the centers of mass
+        Vector3r I_r_C2P2{Vector3r::Zero()};
+        Vector3r I_r_OP1{Vector3r::Zero()};   // attachment points
+        Vector3r I_r_OP2{Vector3r::Zero()};
     };
 
-    WorldAttachments computeAttachments_() const;
+    Attachments computeAttachments() const;
     // Shared compliance helpers to avoid duplication in patterns
     static real_t stiffnessToCompliance(real_t k);
     static void fillCompliance3(VectorXr& dst, int offset, const Vector3r& K);
     static void setCompliance1(VectorXr& dst, int idx, real_t k);
 
     entt::registry* m_reg{nullptr};
-    entt::entity m_a{entt::null};
-    entt::entity m_b{entt::null};
+    entt::entity m_entity1{entt::null};
+    entt::entity m_entity2{entt::null};
 
-    // Local attachment points for the joint
-    Vector3r m_rA_local{Vector3r::Zero()};
-    Vector3r m_rB_local{Vector3r::Zero()};
+    // Attachment points relative to the centers of mass, body bases
+    Vector3r m_B1_r_C1P1{Vector3r::Zero()};
+    Vector3r m_B2_r_C2P2{Vector3r::Zero()};
 
     index_t m_numRows{0};
 };
 
 class LinearDistanceConstraint : public ConstraintPattern {
    public:
-    LinearDistanceConstraint(entt::registry& reg, entt::entity a, entt::entity b, const Vector3r& rA_local = Vector3r::Zero(), const Vector3r& rB_local = Vector3r::Zero(),
+    // B1_r_C1P1, B2_r_C2P2: attachment points relative to the centers of mass, body bases
+    LinearDistanceConstraint(entt::registry& reg, entt::entity e1, entt::entity e2, const Vector3r& B1_r_C1P1 = Vector3r::Zero(), const Vector3r& B2_r_C2P2 = Vector3r::Zero(),
                              real_t stiffness = std::numeric_limits<real_t>::infinity(), real_t damping = (real_t)0, real_t targetDistance = (real_t)-1.0)
-        : ConstraintPattern(reg, a, b, 1), m_k(stiffness), m_d(damping), L0(targetDistance) {
-        m_rA_local = rA_local;
-        m_rB_local = rB_local;
-        WorldAttachments wa = computeAttachments_();
+        : ConstraintPattern(reg, e1, e2, 1), m_k(stiffness), m_d(damping), L0(targetDistance) {
+        m_B1_r_C1P1 = B1_r_C1P1;
+        m_B2_r_C2P2 = B2_r_C2P2;
+        const Attachments at = computeAttachments();
         if (L0 < (real_t)0)
-            L0 = (wa.xB - wa.xA).norm();
+            L0 = (at.I_r_OP2 - at.I_r_OP1).norm();
     }
 
     ConstraintResult getConstraint() const override;
     VectorXr getSource() const override { return VectorXr::Constant(1, scalarVelocity); }
     void setScalarVelocity(real_t v) override { scalarVelocity = v; }
-    // g = |xB - xA| - L0 and d/dt g = W^T u + scalarVelocity  =>  d/dt L0 = -scalarVelocity
+    // g = |I_r_OP2 - I_r_OP1| - L0 and d/dt g = W^T u + scalarVelocity  =>  d/dt L0 = -scalarVelocity
     void advancePrescribedMotion(real_t dt) override { L0 -= dt * scalarVelocity; }
 
    private:
@@ -204,7 +206,7 @@ class LinearDistanceConstraint : public ConstraintPattern {
 // configure stiffness and damping in translation/rotation directions via K and D.
 class TranslationRotationConstraint : public ConstraintPattern {
    public:
-    TranslationRotationConstraint(entt::registry& reg, entt::entity a, entt::entity b, const JointFrame& frame, const Vector3r& K_trans = Vector3r::Constant(std::numeric_limits<real_t>::infinity()),
+    TranslationRotationConstraint(entt::registry& reg, entt::entity e1, entt::entity e2, const JointFrame& frame, const Vector3r& K_trans = Vector3r::Constant(std::numeric_limits<real_t>::infinity()),
                                   const Vector3r& D_trans = Vector3r::Zero(), const Vector3r& K_rot = Vector3r::Zero(), const Vector3r& D_rot = Vector3r::Zero());
 
     ConstraintResult getConstraint() const override;
@@ -231,7 +233,7 @@ class TranslationRotationConstraint : public ConstraintPattern {
     Vector3r m_translational_velocity{Vector3r::Zero()};
     Vector3r m_angular_velocity{Vector3r::Zero()};
 
-    // Joint triads attached to A (A_IJ1) and to B (A_IJ2) at the current attachments, and the sine
+    // Joint triads attached to body 1 (A_IJ1) and to body 2 (A_IJ2) at the current poses, and the sine
     // and cosine of the twist angle phi about the joint x-axis; evaluated once per getConstraint()
     // and shared by the Jacobian and the position error.
     struct JointTriads {
@@ -240,17 +242,17 @@ class TranslationRotationConstraint : public ConstraintPattern {
         real_t s;  // sin(phi) = (e1_z . e2_y - e1_y . e2_z) / 2
         real_t c;  // cos(phi) = (e1_y . e2_y + e1_z . e2_z) / 2
     };
-    JointTriads computeJointTriads(const WorldAttachments& wa) const;
+    JointTriads computeJointTriads(const Attachments& at) const;
 
-    VectorXr getPositionError(const Vector3r& g, const JointTriads& tr) const;
+    VectorXr getPositionError(const Vector3r& J1_g, const JointTriads& tr) const;
     VectorXr m_g0{VectorXr::Zero(6)};
     // Twist angle about the joint x-axis at the last evaluation; the angle measured by
     // getPositionError() is unwrapped against it, so that a torsional spring about x stays linear
     // over several revolutions (rotations between two evaluations must stay below pi).
     mutable real_t m_twist_ref{0};
 
-    // Build full 6x6 Jacobians for a rigid joint using world attachments.
-    void buildJointJacobian(const WorldAttachments& wa, const JointTriads& tr, const Vector3r& g, MatrixXXr& WgA, MatrixXXr& WgB) const;
+    // Build the full 6x6 force directions of both bodies for a rigid joint at the current poses.
+    void buildJointJacobian(const Attachments& at, const JointTriads& tr, const Vector3r& J1_g, MatrixXXr& Wg1, MatrixXXr& Wg2) const;
 };
 
 // Beam constraint (6 scalar rows): stretch/shear (x,y,z) and torsion/bend (x,y,z)
@@ -258,7 +260,7 @@ class TranslationRotationConstraint : public ConstraintPattern {
 // Kf: [F1, F2, F3] stiffnesses for torsion/bending
 class BeamConstraint : public ConstraintPattern {
    public:
-    BeamConstraint(entt::registry& reg, entt::entity a, entt::entity b, const physics::BeamSpringParams& springs, const physics::BeamCrossSection& section);
+    BeamConstraint(entt::registry& reg, entt::entity e1, entt::entity e2, const physics::BeamSpringParams& springs, const physics::BeamCrossSection& section);
 
     // Fill W and compliance vectors for 6 beam rows
     ConstraintResult getConstraint() const override;

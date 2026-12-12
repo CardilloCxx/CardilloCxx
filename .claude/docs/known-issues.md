@@ -26,8 +26,6 @@ whether an item was fixed before re-investigating; remove items once they are re
 
 - Velocity setters still used in scenes: `parcel` (belt as 1e8 kg body + `setLinearVelocity`), 3DPrinter
   (`setConstraintAngularVelocity`). Goal: pose-only drivers / surface velocity, then remove the setters.
-- `C_BeamHull`/`C_Collider_BeamHull` store radii as `float` (with `(float)` casts in `BeamFactory`)
-  while the engine uses `real_t`.
 - PGS `DinvDiag` inverts the contact rows per row, i.e. scales the tangential directions
   anisotropically; its fixed point satisfies a distorted Coulomb law (condensed uses a common
   tangential step length).

@@ -18,20 +18,19 @@ public:
         using namespace misc;
 
         // Floor (static)
-        auto floor = engine.addStaticBody(physics::CubeShape(Vector3r(15.0, 15.0, 0.1)), physics::RigidState(Vector3r(0,0,-0.1)));
+        auto floor = engine.addStaticBody(physics::CubeShape(Vector3r(15.0, 15.0, 0.1)), physics::BodyState(physics::Pose(Vector3r(0,0,-0.1))));
         const real_t cubeHalfExt = 0.5;
 
         // Cube with fixed constraint
         m_cube = engine.addRigidBody(            physics::CubeShape(Vector3r(cubeHalfExt, cubeHalfExt, cubeHalfExt)),
-            physics::RigidState(Vector3r(0,0,4), Vector3r(0,0,0), Quaternion4r::UnitRandom(),
-                 Vector3r(1, 0.2, 0.3)),
+            physics::BodyState(physics::Pose(Vector3r(0,0,4), Quaternion4r::UnitRandom()), Vector3r(0,0,0), Vector3r(1, 0.2, 0.3)),
             // physics::RigidProps::withDensity(2500.0)
             physics::RigidProps(1e10) 
         );
 
         // small cube allowed to move in a plane
         auto cube2 = engine.addRigidBody(            physics::CubeShape(Vector3r(0.05,0.05,0.05)),
-            physics::RigidState(Vector3r(cubeHalfExt + 0.05, cubeHalfExt + 0.05, cubeHalfExt + 0.05), m_cube, engine.ecs()),
+            engine.stateRelativeTo(m_cube, physics::Pose(Vector3r(cubeHalfExt + 0.05, cubeHalfExt + 0.05, cubeHalfExt + 0.05))),
             physics::RigidProps::withDensity(2500.0)
         );
 
@@ -40,7 +39,7 @@ public:
 
         // small cube allowed to move in a plane
         auto cube3 = engine.addRigidBody(            physics::CubeShape(Vector3r(0.05,0.05,0.05)),
-            physics::RigidState(Vector3r(-cubeHalfExt - 0.05, cubeHalfExt + 0.05, cubeHalfExt + 0.05), m_cube, engine.ecs()),
+            engine.stateRelativeTo(m_cube, physics::Pose(Vector3r(-cubeHalfExt - 0.05, cubeHalfExt + 0.05, cubeHalfExt + 0.05))),
             physics::RigidProps::withDensity(2500.0)
         );
 
@@ -50,7 +49,7 @@ public:
         engine.disableCollisionBetween(m_cube, cube3);
 
         auto cube4 = engine.addRigidBody(            physics::CubeShape(Vector3r(0.05,0.05,0.05)),
-            physics::RigidState(Vector3r(-cubeHalfExt - 0.05, -cubeHalfExt - 0.05, cubeHalfExt + 0.05), m_cube, engine.ecs()),
+            engine.stateRelativeTo(m_cube, physics::Pose(Vector3r(-cubeHalfExt - 0.05, -cubeHalfExt - 0.05, cubeHalfExt + 0.05))),
             physics::RigidProps::withDensity(2500.0)
         );
 
@@ -60,7 +59,7 @@ public:
         engine.disableCollisionBetween(m_cube, cube4);
 
         auto cube5 = engine.addRigidBody(            physics::CubeShape(Vector3r(0.05,0.05,0.05)),
-            physics::RigidState(Vector3r(cubeHalfExt + 0.05, -cubeHalfExt - 0.05, cubeHalfExt + 0.05), m_cube, engine.ecs()),
+            engine.stateRelativeTo(m_cube, physics::Pose(Vector3r(cubeHalfExt + 0.05, -cubeHalfExt - 0.05, cubeHalfExt + 0.05))),
             physics::RigidProps::withDensity(2500.0)
         );
 
@@ -70,7 +69,7 @@ public:
         engine.disableCollisionBetween(m_cube, cube5);
 
         auto cube6 = engine.addRigidBody(            physics::CubeShape(Vector3r(0.05,0.05,0.05)),
-            physics::RigidState(Vector3r(cubeHalfExt + 0.05, cubeHalfExt + 0.05, -cubeHalfExt - 0.05), m_cube, engine.ecs()),
+            engine.stateRelativeTo(m_cube, physics::Pose(Vector3r(cubeHalfExt + 0.05, cubeHalfExt + 0.05, -cubeHalfExt - 0.05))),
             physics::RigidProps::withDensity(2500.0)
         );
 
@@ -80,7 +79,7 @@ public:
 
 
         auto plate = engine.addRigidBody(            physics::CubeShape(Vector3r(0.3,0.3,0.02)),
-            physics::RigidState(Vector3r(0,0,cubeHalfExt + 0.02 + 0.05), m_cube, engine.ecs()),
+            engine.stateRelativeTo(m_cube, physics::Pose(Vector3r(0,0,cubeHalfExt + 0.02 + 0.05))),
             physics::RigidProps::withDensity(2500.0)
         );
         engine.addHingeConstraint(m_cube, plate, 
@@ -88,7 +87,7 @@ public:
         );
 
         auto cube7 = engine.addRigidBody(            physics::CubeShape(Vector3r(0.05,0.05,0.05)),
-            physics::RigidState(Vector3r(0.2,0.2,0.05), plate, engine.ecs()),
+            engine.stateRelativeTo(plate, physics::Pose(Vector3r(0.2,0.2,0.05))),
             physics::RigidProps::withDensity(2500.0)
         );
         engine.addRigidConstraint(plate, cube7);
@@ -100,35 +99,35 @@ public:
         const real_t wallThickness = 0.01;
 
         auto wall1 = engine.addRigidBody(            physics::CubeShape(Vector3r(wallHeight, wallLength, wallThickness)),
-            physics::RigidState(Vector3r(cubeHalfExt + wallHeight, 0, wallLength), m_cube, engine.ecs()),
+            engine.stateRelativeTo(m_cube, physics::Pose(Vector3r(cubeHalfExt + wallHeight, 0, wallLength))),
             physics::RigidProps::withDensity(2500.0)
         );
         engine.addRigidConstraint(m_cube, wall1);
         engine.disableCollisionBetween(m_cube, wall1); 
 
         auto wall2 = engine.addRigidBody(            physics::CubeShape(Vector3r(wallHeight, wallLength, wallThickness)),
-            physics::RigidState(Vector3r(cubeHalfExt + wallHeight, 0, -wallLength), m_cube, engine.ecs()),
+            engine.stateRelativeTo(m_cube, physics::Pose(Vector3r(cubeHalfExt + wallHeight, 0, -wallLength))),
             physics::RigidProps::withDensity(2500.0)
         );
         engine.addRigidConstraint(m_cube, wall2);
         engine.disableCollisionBetween(m_cube, wall2);
 
         auto wall3 = engine.addRigidBody(            physics::CubeShape(Vector3r(wallHeight, wallThickness, wallLength)),
-            physics::RigidState(Vector3r(cubeHalfExt + wallHeight, wallLength, 0), m_cube, engine.ecs()),
+            engine.stateRelativeTo(m_cube, physics::Pose(Vector3r(cubeHalfExt + wallHeight, wallLength, 0))),
             physics::RigidProps::withDensity(2500.0)
         );
         engine.addRigidConstraint(m_cube, wall3);
         engine.disableCollisionBetween(m_cube, wall3);
 
         auto wall4 = engine.addRigidBody(            physics::CubeShape(Vector3r(wallHeight, wallThickness, wallLength)),
-            physics::RigidState(Vector3r(cubeHalfExt + 0.05, -wallLength, 0), m_cube, engine.ecs()),
+            engine.stateRelativeTo(m_cube, physics::Pose(Vector3r(cubeHalfExt + 0.05, -wallLength, 0))),
             physics::RigidProps::withDensity(2500.0)
         );
         engine.addRigidConstraint(m_cube, wall4);
         engine.disableCollisionBetween(m_cube, wall4);
 
         auto cube8 = engine.addRigidBody(            physics::CubeShape(Vector3r(0.05,0.05,0.05)),
-            physics::RigidState(Vector3r(cubeHalfExt + 0.05 + 0.01, 0, 0), m_cube, engine.ecs()),
+            engine.stateRelativeTo(m_cube, physics::Pose(Vector3r(cubeHalfExt + 0.05 + 0.01, 0, 0))),
             physics::RigidProps::withDensity(2500.0)
         );
         engine.addTranslationalConstraint(m_cube, cube8, physics::JointFrame(cube8),
@@ -143,21 +142,21 @@ public:
 
         const real_t sphereRadius = 0.00005;
 
-        // Top sphere: static, acts as fixed anchor in world
+        // Top sphere: static, acts as fixed anchor
         auto topSphere = engine.addStaticBody(            physics::SphereShape(sphereRadius),
-            physics::RigidState(Vector3r(-1.0, 0.0, 2.5))
+            physics::BodyState(physics::Pose(Vector3r(-1.0, 0.0, 2.5)))
         );
         engine.makeStatic(topSphere);
 
         // First pendulum mass
         auto midSphere = engine.addRigidBody(            physics::SphereShape(sphereRadius),
-            physics::RigidState(Vector3r(-1.0, 0.0, 2.2), Vector3r(1.0, 0.0, 0.0)),
+            physics::BodyState(physics::Pose(Vector3r(-1.0, 0.0, 2.2)), Vector3r(1.0, 0.0, 0.0)),
             physics::RigidProps(1.0)
         );
 
         // Second pendulum mass
         auto bottomSphere = engine.addRigidBody(            physics::SphereShape(sphereRadius),
-            physics::RigidState(Vector3r(-1.0, 0.0, 1.9), Vector3r(-4.0, 0.0, 0.0)),
+            physics::BodyState(physics::Pose(Vector3r(-1.0, 0.0, 1.9)), Vector3r(-4.0, 0.0, 0.0)),
             physics::RigidProps(1.0)
         );
 
@@ -189,15 +188,15 @@ public:
 
         // First lever: stiffer hinge
         m_lever_1 = engine.addRigidBody(            physics::CubeShape(Vector3r(0.4, 0.05, 0.02)),
-            physics::RigidState(Vector3r(-1.5, 1.0, 0.2)),
+            physics::BodyState(physics::Pose(Vector3r(-1.5, 1.0, 0.2))),
             physics::RigidProps::withDensity(2500.0)
         );
 
-        // Hinge at the left end of the lever, anchored in the world frame
+        // Hinge between the floor and the left end of the lever
         engine.addHingeConstraint(floor,  m_lever_1,
             physics::JointFrame::fromAxis(
-                Vector3r(-0.4, 0.0, 0.0),   // world anchor position
-                Vector3r::UnitZ(),          // hinge axis
+                Vector3r(-0.4, 0.0, 0.0),   // anchor J relative to the lever's center of mass, lever's basis
+                Vector3r::UnitZ(),          // hinge axis, lever's basis
                 m_lever_1
             ),
             1e0
@@ -205,7 +204,7 @@ public:
 
         // Second lever: softer hinge
         m_lever_2 = engine.addRigidBody(            physics::CubeShape(Vector3r(0.4, 0.05, 0.02)),
-            physics::RigidState(Vector3r(-1.5, -1.0, 0.2)),
+            physics::BodyState(physics::Pose(Vector3r(-1.5, -1.0, 0.2))),
             physics::RigidProps::withDensity(2500.0)
         );
 
@@ -222,15 +221,15 @@ public:
 
                 // First lever: stiffer hinge
         m_lever_3 = engine.addRigidBody(            physics::CubeShape(Vector3r(0.4, 0.05, 0.02)),
-            physics::RigidState(Vector3r(-1.5, 3.0, 0.2)),
+            physics::BodyState(physics::Pose(Vector3r(-1.5, 3.0, 0.2))),
             physics::RigidProps::withDensity(2500.0)
         );
 
-        // Hinge at the left end of the lever, anchored in the world frame
+        // Hinge between the floor and the center of the lever
         engine.addHingeConstraint(floor,  m_lever_3,
             physics::JointFrame::fromAxis(
-                Vector3r(-0.0, 0.0, 0.0),   // world anchor position
-                Vector3r::UnitZ(),          // hinge axis
+                Vector3r(-0.0, 0.0, 0.0),   // anchor J relative to the lever's center of mass, lever's basis
+                Vector3r::UnitZ(),          // hinge axis, lever's basis
                 m_lever_3
             ),
             1e0
@@ -238,7 +237,7 @@ public:
 
         // Second lever: softer hinge
         m_lever_4 = engine.addRigidBody(            physics::CubeShape(Vector3r(0.4, 0.05, 0.02)),
-            physics::RigidState(Vector3r(-1.5, -3.0, 0.2)),
+            physics::BodyState(physics::Pose(Vector3r(-1.5, -3.0, 0.2))),
             physics::RigidProps::withDensity(2500.0)
         );
 
@@ -257,12 +256,12 @@ public:
     void updateScene(physics::PhysicsEngine& engine, real_t /*t*/) override {
         const Vector3r torque(0.0, 0.0, 5.0);
 
-        engine.applyForce(m_lever_1, Vector3r::Zero(), torque);
-        engine.applyForce(m_lever_2, Vector3r::Zero(), torque);
-        engine.applyForce(m_lever_3, Vector3r::Zero(), torque);
-        engine.applyForce(m_lever_4, Vector3r::Zero(), torque);
+        engine.applyMoment(m_lever_1, torque, physics::Basis::Body);
+        engine.applyMoment(m_lever_2, torque, physics::Basis::Body);
+        engine.applyMoment(m_lever_3, torque, physics::Basis::Body);
+        engine.applyMoment(m_lever_4, torque, physics::Basis::Body);
 
-        engine.applyForce(m_cube, 1e10 * Vector3r(0,0,9.81), Vector3r::Zero());  // counteract gravity
+        engine.applyForce(m_cube, 1e10 * Vector3r(0,0,9.81), physics::Basis::Inertial);  // counteract gravity
     }
 
     private:

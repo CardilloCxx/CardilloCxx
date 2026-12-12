@@ -54,7 +54,7 @@ void ContactTracker::matchContactsForPair(const ContactList& prev, ContactList& 
     for (std::size_t i = 0; i < curr.size(); ++i) {
         curr[i].prev_global_out_index = -1;
         for (std::size_t j = 0; j < prev.size(); ++j) {
-            const real_t d2 = (curr[i].point - prev[j].point).squaredNorm();
+            const real_t d2 = (curr[i].I_r_OP - prev[j].I_r_OP).squaredNorm();
             if (d2 <= max2) candidates.emplace_back(d2, std::make_pair(i, j));
         }
     }
@@ -68,10 +68,10 @@ void ContactTracker::matchContactsForPair(const ContactList& prev, ContactList& 
         prevUsed[j] = true;
         curr[i].prev_global_out_index = prev[j].global_out_index;
         // The tangent frame is rebuilt from the new normal, so the tangential percussion is
-        // carried over as a world vector and expressed in the new frame.
+        // carried over as a vector in the inertial basis and expressed in the new tangent basis.
         const Vector3r& p = prev[j].last_impulse;
-        const Vector3r pt = p.y() * prev[j].tangent1 + p.z() * prev[j].tangent2;
-        curr[i].last_impulse = Vector3r(p.x(), curr[i].tangent1.dot(pt), curr[i].tangent2.dot(pt));
+        const Vector3r I_pt = p.y() * prev[j].I_t1 + p.z() * prev[j].I_t2;
+        curr[i].last_impulse = Vector3r(p.x(), curr[i].I_t1.dot(I_pt), curr[i].I_t2.dot(I_pt));
     }
 }
 

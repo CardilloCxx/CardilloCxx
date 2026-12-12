@@ -19,7 +19,7 @@ public:
 
         // floor 
         auto floor = engine.addStaticBody(            physics::CubeShape{Vector3r{5,5,0.1}}, 
-            physics::RigidState{Vector3r{0,0,-3.5}}
+            physics::BodyState{physics::Pose(Vector3r{0,0,-3.5})}
         );
 
         // capsule 1
@@ -29,11 +29,7 @@ public:
         const real_t thickness1 = 0.2;
         physics::CapsuleShape shape1{thickness1 * 0.5, l1};
         
-        physics::RigidState state1; 
-        state1.position = Vector3r(l1, 0.0, 0.0);
-        state1.setOrientation(Quaternion4r(AngleAxis3r(phi1, Vector3r::UnitY())));
-        state1.linearVelocity = Vector3r::Zero(); 
-        state1.angularVelocity = Vector3r::Zero();
+        physics::BodyState state1(physics::Pose(Vector3r(l1, 0.0, 0.0), Quaternion4r(AngleAxis3r(phi1, Vector3r::UnitY()))), Vector3r::Zero(), Vector3r::Zero());
 
         physics::RigidProps props1;
         props1.mass = mass1;
@@ -47,11 +43,7 @@ public:
         const real_t thickness2 = 0.1;
         physics::CapsuleShape shape2{thickness2 * 0.5, l2};
         
-        physics::RigidState state2; 
-        state2.position = Vector3r(2 * l1 + l2, 0.0, 0.0);
-        state2.setOrientation(Quaternion4r(AngleAxis3r(phi2, Vector3r::UnitY())));
-        state2.linearVelocity = Vector3r::Zero(); 
-        state2.angularVelocity = Vector3r::Zero();
+        physics::BodyState state2(physics::Pose(Vector3r(2 * l1 + l2, 0.0, 0.0), Quaternion4r(AngleAxis3r(phi2, Vector3r::UnitY()))), Vector3r::Zero(), Vector3r::Zero());
 
         physics::RigidProps props2;
         props2.mass = mass2;
@@ -94,13 +86,13 @@ public:
     }
 
     // void updateScene(physics::PhysicsEngine& engine, real_t t) override {
-    //     sys.applyForce(m_gear1, Vector3r(0.0, 0.0, 0.0), Vector3r(0.0, 0.0, 5.0));
-    //     sys.applyForce(m_gear4, Vector3r(0.0, 0.0, 0.0), Vector3r(0.0, 0.0, 5.0));
-    //     sys.applyForce(m_gear5, Vector3r(0.0, 0.0, 0.0), Vector3r(0.0, 0.0, 5.0));
-    //     sys.applyForce(m_gear8, Vector3r(0.0, 0.0, 0.0), Vector3r(0.0, 0.0, 5.0));
-    //     sys.applyForce(m_gear9, Vector3r(0.0, 0.0, 0.0), Vector3r(0.0, 0.0, 5.0));
-    //     sys.applyForce(m_gear10, Vector3r(0.0, 0.0, 0.0), Vector3r(0.0, 0.0, 5.0));
-    //     sys.applyForce(m_gear12, Vector3r(0.0, 0.0, 0.0), Vector3r(0.0, 0.0, 10.0));
+    //     sys.applyMoment(m_gear1, Vector3r(0.0, 0.0, 5.0), physics::Basis::Body);
+    //     sys.applyMoment(m_gear4, Vector3r(0.0, 0.0, 5.0), physics::Basis::Body);
+    //     sys.applyMoment(m_gear5, Vector3r(0.0, 0.0, 5.0), physics::Basis::Body);
+    //     sys.applyMoment(m_gear8, Vector3r(0.0, 0.0, 5.0), physics::Basis::Body);
+    //     sys.applyMoment(m_gear9, Vector3r(0.0, 0.0, 5.0), physics::Basis::Body);
+    //     sys.applyMoment(m_gear10, Vector3r(0.0, 0.0, 5.0), physics::Basis::Body);
+    //     sys.applyMoment(m_gear12, Vector3r(0.0, 0.0, 10.0), physics::Basis::Body);
     // }
 
     // private:

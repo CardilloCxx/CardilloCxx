@@ -381,7 +381,7 @@ struct WireRingModel {
         const auto wireProps = physics::RigidProps::withDensity(steelDensity);
         RingNodes nodes;
         for (const auto& wire : wires) {
-            const entt::entity root = engine.createBeam(*wire, wireSection, wireSprings, physics::RigidState(centre, Quaternion4r::Identity()), wireProps, wireSegments(), colliderMode).first;
+            const entt::entity root = engine.createBeam(*wire, wireSection, wireSprings, physics::BodyState(physics::Pose(centre, Quaternion4r::Identity())), wireProps, wireSegments(), colliderMode).first;
             nodes.push_back(beamNodes(engine, root));
         }
         if (clipMode == 0) return nodes;
@@ -400,14 +400,14 @@ struct WireRingModel {
             const Vector3r position = centre + s.position;
             if (clipMode == 3) {
                 const misc::CircleSpline band(position, bandRadius, s.tangent, s.normal);
-                engine.createBeam(band, bandSection, bandSprings, physics::RigidState(Vector3r::Zero(), Quaternion4r::Identity()), physics::RigidProps::withDensity(steelDensity), bandSegments,
+                engine.createBeam(band, bandSection, bandSprings, physics::BodyState(physics::Pose(Vector3r::Zero(), Quaternion4r::Identity())), physics::RigidProps::withDensity(steelDensity), bandSegments,
                                   colliderMode);
                 continue;
             }
             // Sleeve: steel tube around the bundle, a cylinder with its axis (local z) along the bundle.
             Matrix33r R;
             R << s.normal, s.binormal, s.tangent;
-            const entt::entity clip = engine.addRigidBody(physics::CylinderShape(clipRadius(), bandWidth / 2), physics::RigidState(position, Quaternion4r(R)), physics::RigidProps(clipMass));
+            const entt::entity clip = engine.addRigidBody(physics::CylinderShape(clipRadius(), bandWidth / 2), physics::BodyState(physics::Pose(position, Quaternion4r(R))), physics::RigidProps(clipMass));
             for (const entt::entity node : nodesAt(nodes, k)) {
                 if (clipMode == 1) {
                     engine.addTranslationalConstraint(clip, node, physics::JointFrame(node));

@@ -39,15 +39,15 @@ public:
             const real_t wallCenterZ = floorZ + floorHalfZ + wallHalfZ;
             
             // Floor
-            engine.addStaticBody(physics::CubeShape{floorHalfExtents}, physics::RigidState(Vector3r(0, 0, floorZ)));
+            engine.addStaticBody(physics::CubeShape{floorHalfExtents}, physics::BodyState(physics::Pose(Vector3r(0, 0, floorZ))));
             // +Y wall (back)
-            engine.addStaticBody(physics::CubeShape{wallHalfExtentsY}, physics::RigidState(Vector3r(0,  wallOffset, wallCenterZ)));
+            engine.addStaticBody(physics::CubeShape{wallHalfExtentsY}, physics::BodyState(physics::Pose(Vector3r(0,  wallOffset, wallCenterZ))));
             // -Y wall (front)
-            engine.addStaticBody(physics::CubeShape{wallHalfExtentsY}, physics::RigidState(Vector3r(0, -wallOffset, wallCenterZ)));
+            engine.addStaticBody(physics::CubeShape{wallHalfExtentsY}, physics::BodyState(physics::Pose(Vector3r(0, -wallOffset, wallCenterZ))));
             // +X wall (right)
-            engine.addStaticBody(physics::CubeShape{wallHalfExtentsX}, physics::RigidState(Vector3r( wallOffset, 0, wallCenterZ)));
+            engine.addStaticBody(physics::CubeShape{wallHalfExtentsX}, physics::BodyState(physics::Pose(Vector3r( wallOffset, 0, wallCenterZ))));
             // -X wall (left)
-            engine.addStaticBody(physics::CubeShape{wallHalfExtentsX}, physics::RigidState(Vector3r(-wallOffset, 0, wallCenterZ)));
+            engine.addStaticBody(physics::CubeShape{wallHalfExtentsX}, physics::BodyState(physics::Pose(Vector3r(-wallOffset, 0, wallCenterZ))));
         }
 
         // Cooked spaghetti properties.
@@ -79,7 +79,7 @@ public:
                 Vector3r randomVec = Vector3r::Random();
                 randomVec.normalize();
 
-                physics::RigidState stateDefaults(Vector3r::Zero(), randomVec * 0.001, Quaternion4r::Identity());
+                physics::BodyState stateDefaults(physics::Pose(Vector3r::Zero(), Quaternion4r::Identity()), randomVec * 0.001);
 
                 const real_t x = (real_t)ix * spacing;
                 const real_t y = (real_t)iy * spacing;

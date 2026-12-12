@@ -19,18 +19,18 @@ class BilliardScene : public SceneBase {
         // Simple rectangular table top.
         const Vector3r tableHalfExtents((real_t)0.99, (real_t)0.495, (real_t)0.05);
         const Vector3r tableCenter((real_t)0.0, (real_t)0.0, (real_t)0.71);
-        engine.addStaticBody(physics::CubeShape(tableHalfExtents), physics::RigidState(tableCenter));
+        engine.addStaticBody(physics::CubeShape(tableHalfExtents), physics::BodyState(physics::Pose(tableCenter)));
 
         const real_t railThickness = (real_t)0.02;
         const real_t railZ = tableCenter.z() + tableHalfExtents.z() + (real_t)0.02;
 
         const Vector3r longRailExtents(tableHalfExtents.x(), railThickness, (real_t)0.05);
-        engine.addStaticBody(physics::CubeShape(longRailExtents), physics::RigidState(Vector3r(0.0, tableHalfExtents.y() + railThickness, railZ)));
-        engine.addStaticBody(physics::CubeShape(longRailExtents), physics::RigidState(Vector3r(0.0, -(tableHalfExtents.y() + railThickness), railZ)));
+        engine.addStaticBody(physics::CubeShape(longRailExtents), physics::BodyState(physics::Pose(Vector3r(0.0, tableHalfExtents.y() + railThickness, railZ))));
+        engine.addStaticBody(physics::CubeShape(longRailExtents), physics::BodyState(physics::Pose(Vector3r(0.0, -(tableHalfExtents.y() + railThickness), railZ))));
 
         const Vector3r shortRailExtents(railThickness, tableHalfExtents.y(), (real_t)0.05);
-        engine.addStaticBody(physics::CubeShape(shortRailExtents), physics::RigidState(Vector3r(tableHalfExtents.x() + railThickness, 0.0, railZ)));
-        engine.addStaticBody(physics::CubeShape(shortRailExtents), physics::RigidState(Vector3r(-(tableHalfExtents.x() + railThickness), 0.0, railZ)));
+        engine.addStaticBody(physics::CubeShape(shortRailExtents), physics::BodyState(physics::Pose(Vector3r(tableHalfExtents.x() + railThickness, 0.0, railZ))));
+        engine.addStaticBody(physics::CubeShape(shortRailExtents), physics::BodyState(physics::Pose(Vector3r(-(tableHalfExtents.x() + railThickness), 0.0, railZ))));
 
         const real_t ballRadius = (real_t)0.0285;
         const real_t ballSpacing = (real_t)2.0 * ballRadius;
@@ -58,14 +58,12 @@ class BilliardScene : public SceneBase {
                 props.friction = (real_t)0.15;
                 props.restitution_normal = (real_t)0.9;
                 props.restitution_tangential = (real_t)0.1;
-                engine.addRigidBody(physics::SphereShape(ballRadius), physics::RigidState(pos), props);
+                engine.addRigidBody(physics::SphereShape(ballRadius), physics::BodyState(physics::Pose(pos)), props);
             }
         }
 
         // Cue ball placed in front of the rack and given an initial push.
-        physics::RigidState cueState;
-        cueState.position = Vector3r((real_t)-0.20, (real_t)0.0 + dist(gen), tableTopZ);
-        cueState.linearVelocity = Vector3r((real_t)9.0 + dist(gen), (real_t)0.0 + dist(gen), (real_t)0.0 + dist(gen));
+        physics::BodyState cueState(physics::Pose(Vector3r((real_t)-0.20, (real_t)0.0 + dist(gen), tableTopZ)), Vector3r((real_t)9.0 + dist(gen), (real_t)0.0 + dist(gen), (real_t)0.0 + dist(gen)));
         physics::RigidProps cueProps = physics::RigidProps::withDensity((real_t)1700.0);
         cueProps.friction = (real_t)0.15;
         cueProps.restitution_normal = (real_t)0.9;

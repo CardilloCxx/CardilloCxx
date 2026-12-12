@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <limits>
 #include <optional>
 #include <string>
 #include <variant>
@@ -15,60 +16,124 @@ class World;
 
 namespace cardillo::physics {
 
-/// Initial kinematic state for a rigid body: pose and velocities in the world frame.
-struct RigidState {
-    /// World-frame centre-of-mass position (metres).
-    Vector3r position = Vector3r::Zero();
-    /// World-frame linear velocity (m/s).
-    Vector3r linearVelocity = Vector3r::Zero();
-    /// Body-frame angular velocity (rad/s).
-    Vector3r angularVelocity = Vector3r::Zero();
+// Bases: vectors are expressed in the inertial basis I (also called world basis) unless their
+// name or documentation says body basis B (body-fixed, principal axes, origin at the center of mass).
+// The orientation of a body is the transformation matrix A_IB (or its unit quaternion q_IB): applied
+// to the coordinates of a vector in the body basis it returns its coordinates in the inertial basis.
+//
+// Notation of kinematic quantities: <basis>_<quantity>_<from><to>, e.g. I_r_OP is the position vector
+// from the origin O to the point P in inertial coordinates, B1_r_C1P1 the vector from the center of mass
+// C1 of body 1 to the point P1 in coordinates of the body basis B1. A_XY maps coordinates in basis Y to
+// coordinates in basis X, q_XY is its unit quaternion. Velocities: I_v_C (center of mass), I_v_P
+// (point P), B_omega_IB / I_omega_IB (angular velocity of the body basis relative to the inertial
+// basis, in body or inertial coordinates). Forces and moments: I_force, B_moment, I_moment. Two-body quantities
+// (constraints, contacts) number their bodies 1 and 2.
 
-    static RigidState inertial() { return RigidState{}; }
-
-    RigidState() = default;
-    explicit RigidState(const Vector3r& p) : position(p) {}
-    RigidState(const Vector3r& p, const Vector3r& v) : position(p), linearVelocity(v) {}
-    RigidState(const Vector3r& p, const Vector3r& v, const Vector3r& w)
-        : position(p), linearVelocity(v), angularVelocity(w) {}
-    RigidState(const Vector3r& p, const Quaternion4r& q) : position(p) { setOrientation(q); }
-    RigidState(const Vector3r& p, const Vector3r& v, const Quaternion4r& q)
-        : position(p), linearVelocity(v) { setOrientation(q); }
-    RigidState(const Vector3r& p, const Vector3r& v, const Quaternion4r& q, const Vector3r& w)
-        : position(p), linearVelocity(v), angularVelocity(w) { setOrientation(q); }
-
-    RigidState(const Vector3r& p_local, const Vector3r& v_local, const Quaternion4r& q_local,
-               const Vector3r& w_local, entt::entity refEntity, entt::registry& reg);
-    RigidState(const Vector3r& p_local, entt::entity refEntity, entt::registry& reg)
-        : RigidState(p_local, Vector3r::Zero(), Quaternion4r::Identity(), Vector3r::Zero(), refEntity, reg) {}
-    RigidState(entt::entity refEntity, entt::registry& reg)
-        : RigidState(Vector3r::Zero(), Vector3r::Zero(), Quaternion4r::Identity(), Vector3r::Zero(), refEntity, reg) {}
-
-    /// World-frame orientation (always unit-length).
-    const Quaternion4r& orientation() const { return orientation_; }
-    /// Rotation matrix, always consistent with orientation().
-    const Matrix33r& rotation() const { return rotation_; }
-
-    void setOrientation(const Quaternion4r& q) {
-        Quaternion4r qn = q;
-        if (!qn.coeffs().allFinite() ||
-            qn.coeffs().squaredNorm() <= std::numeric_limits<real_t>::epsilon()) {
-            qn = Quaternion4r::Identity();
-        } else {
-            qn.normalize();
-        }
-        orientation_ = qn;
-        rotation_ = qn.toRotationMatrix();
-    }
-
-    void setRotation(const Matrix33r& R) { setOrientation(Quaternion4r(R)); }
-
-private:
-    Quaternion4r orientation_ = Quaternion4r::Identity();
-    Matrix33r rotation_ = Matrix33r::Identity();
+/// Basis in which the coordinates of a vector are given.
+enum class Basis {
+    Inertial,  ///< Inertial basis I (also called world basis).
+    Body,      ///< Body basis B: body-fixed, principal axes of the body.
 };
 
-/// Axis-aligned box shape. Half-extents are in the body's local frame.
+/// Pose of a body: position I_r_OC of its center of mass C and orientation A_IB of its body basis.
+class Pose {
+   public:
+    /// Identity pose: center of mass at the origin, body basis equal to the inertial basis.
+    Pose() = default;
+    /// @param I_r_OC Position of the center of mass, inertial basis (metres).
+    /// @param q_IB Unit quaternion of A_IB; normalised here, a non-finite or zero quaternion gives the identity.
+    explicit Pose(const Vector3r& I_r_OC, const Quaternion4r& q_IB = Quaternion4r::Identity()) : m_I_r_OC(I_r_OC) { setQuaternion(q_IB); }
+
+    static Pose identity() { return Pose{}; }
+
+    /// Position I_r_OC of the center of mass, inertial basis (metres).
+    const Vector3r& position() const { return m_I_r_OC; }
+    /// Unit quaternion q_IB of the transformation matrix A_IB; represents the orientation.
+    const Quaternion4r& quaternion() const { return m_q_IB; }
+    /// Transformation matrix A_IB from body-basis to inertial-basis coordinates; represents the
+    /// orientation, always consistent with quaternion().
+    const Matrix33r& transformationMatrix() const { return m_A_IB; }
+
+    void setPosition(const Vector3r& I_r_OC) { m_I_r_OC = I_r_OC; }
+    /// Sets q_IB (normalised; a non-finite or zero quaternion gives the identity) and A_IB.
+    void setQuaternion(const Quaternion4r& q_IB) {
+        Quaternion4r q = q_IB;
+        if (!q.coeffs().allFinite() || q.coeffs().squaredNorm() <= std::numeric_limits<real_t>::epsilon()) {
+            q = Quaternion4r::Identity();
+        } else {
+            q.normalize();
+        }
+        m_q_IB = q;
+        m_A_IB = q.toRotationMatrix();
+    }
+
+    /// Point P fixed to the body: I_r_OP = I_r_OC + A_IB B_r_CP.
+    Vector3r bodyPointToInertial(const Vector3r& B_r_CP) const { return m_I_r_OC + m_A_IB * B_r_CP; }
+    /// Point P given in the inertial basis, seen from the body: B_r_CP = A_IB^T (I_r_OP - I_r_OC).
+    Vector3r inertialPointToBody(const Vector3r& I_r_OP) const { return m_A_IB.transpose() * (I_r_OP - m_I_r_OC); }
+    /// Coordinates of a vector x (direction, velocity, force, ...): I_x = A_IB B_x.
+    Vector3r bodyVectorToInertial(const Vector3r& B_x) const { return m_A_IB * B_x; }
+    /// Coordinates of a vector x (direction, velocity, force, ...): B_x = A_IB^T I_x.
+    Vector3r inertialVectorToBody(const Vector3r& I_x) const { return m_A_IB.transpose() * I_x; }
+
+    /// Composition: *this is the pose of a reference frame R (I_r_OR, A_IR; R names its origin and its basis),
+    /// @p relative the pose of a body B given relative to R (R_r_RC, A_RB). Returns the pose of B:
+    /// I_r_OC = I_r_OR + A_IR R_r_RC, q_IB = q_IR q_RB.
+    Pose operator*(const Pose& relative) const { return Pose(bodyPointToInertial(relative.m_I_r_OC), m_q_IB * relative.m_q_IB); }
+    /// Inverse pose: the inertial frame seen from the body, (-A_IB^T I_r_OC, q_IB^*).
+    Pose inverse() const { return Pose(-inertialVectorToBody(m_I_r_OC), m_q_IB.conjugate()); }
+
+   private:
+    Vector3r m_I_r_OC{Vector3r::Zero()};
+    Quaternion4r m_q_IB{Quaternion4r::Identity()};
+    Matrix33r m_A_IB{Matrix33r::Identity()};
+};
+
+/// Kinematic state of a body: pose, velocity I_v_C of the center of mass and angular velocity
+/// B_omega_IB of the body basis relative to the inertial basis (stored in the body basis).
+class BodyState {
+   public:
+    /// Identity pose, at rest.
+    BodyState() = default;
+    /// @param I_v_C Velocity of the center of mass, inertial basis (m/s).
+    /// @param B_omega_IB Angular velocity, body basis (rad/s).
+    explicit BodyState(const Pose& pose, const Vector3r& I_v_C = Vector3r::Zero(), const Vector3r& B_omega_IB = Vector3r::Zero())
+        : m_pose(pose), m_I_v_C(I_v_C), m_B_omega_IB(B_omega_IB) {}
+
+    const Pose& pose() const { return m_pose; }
+    /// Position I_r_OC of the center of mass, inertial basis (metres).
+    const Vector3r& position() const { return m_pose.position(); }
+    /// Unit quaternion q_IB of the transformation matrix A_IB; represents the orientation.
+    const Quaternion4r& quaternion() const { return m_pose.quaternion(); }
+    /// Transformation matrix A_IB from body-basis to inertial-basis coordinates; represents the orientation.
+    const Matrix33r& transformationMatrix() const { return m_pose.transformationMatrix(); }
+
+    /// Velocity of the center of mass: I_v_C (Basis::Inertial) or B_v_C = A_IB^T I_v_C (Basis::Body).
+    Vector3r linearVelocity(Basis basis) const { return basis == Basis::Inertial ? m_I_v_C : m_pose.inertialVectorToBody(m_I_v_C); }
+    /// Angular velocity of the body basis relative to the inertial basis: B_omega_IB (Basis::Body) or
+    /// I_omega_IB = A_IB B_omega_IB (Basis::Inertial).
+    Vector3r angularVelocity(Basis basis) const { return basis == Basis::Body ? m_B_omega_IB : m_pose.bodyVectorToInertial(m_B_omega_IB); }
+    /// Velocity of the point P fixed to the body, v_P = v_C + omega_IB x r_CP, in the requested basis.
+    /// @param B_r_CP Position of P relative to the center of mass, body basis.
+    Vector3r pointVelocity(const Vector3r& B_r_CP, Basis basis) const {
+        const Vector3r B_v_P = m_pose.inertialVectorToBody(m_I_v_C) + m_B_omega_IB.cross(B_r_CP);
+        if (basis == Basis::Body) return B_v_P;
+        return m_I_v_C + m_pose.bodyVectorToInertial(m_B_omega_IB).cross(m_pose.bodyVectorToInertial(B_r_CP));
+    }
+
+    void setPose(const Pose& pose) { m_pose = pose; }
+    /// Sets the velocity of the center of mass, given in @p basis.
+    void setLinearVelocity(const Vector3r& v_C, Basis basis) { m_I_v_C = basis == Basis::Inertial ? v_C : m_pose.bodyVectorToInertial(v_C); }
+    /// Sets the angular velocity of the body basis relative to the inertial basis, given in @p basis.
+    void setAngularVelocity(const Vector3r& omega_IB, Basis basis) { m_B_omega_IB = basis == Basis::Body ? omega_IB : m_pose.inertialVectorToBody(omega_IB); }
+
+   private:
+    Pose m_pose{};
+    Vector3r m_I_v_C{Vector3r::Zero()};
+    Vector3r m_B_omega_IB{Vector3r::Zero()};
+};
+
+/// Axis-aligned box shape. Half-extents are in the body basis.
 struct CubeShape {
     /// Half-extents along local x, y, z axes (metres).
     Vector3r halfExtents{Vector3r::Zero()};
@@ -79,7 +144,7 @@ struct CubeShape {
 /// Infinite flat surface (collision-wise). The visual quad is finite.
 /// Use with @ref PhysicsEngine::addStaticBody — PlaneShape has no inertia.
 struct PlaneShape {
-    /// Outward surface normal in world space.
+    /// Outward surface normal, inertial basis.
     Vector3r normal{Vector3r(0, 0, 1)};
     /// Up direction for the visual quad.
     Vector3r up{Vector3r(0, 1, 0)};
@@ -91,15 +156,16 @@ struct PlaneShape {
     PlaneShape(const Vector3r& n, const Vector3r& u, real_t sx, real_t sy) : normal(n), up(u), sizeX(sx), sizeY(sy) {}
 };
 
-/// Cylinder capped with two hemispheres. Long axis runs along the body's local z-axis.
+/// Cylinder capped with two hemispheres. Long axis runs along the z-axis of the shape basis S.
 struct CapsuleShape {
-    /// Hemisphere cap radius (metres). Total extent along local z: ±(halfLength + radius).
+    /// Hemisphere cap radius (metres). Total extent along the shape's z-axis: ±(halfLength + radius).
     real_t radius{0};
     /// Half-length of the cylindrical shaft between the two caps (metres).
     real_t halfLength{0};
-    Matrix33r localRotation{Matrix33r::Identity()};
+    /// Transformation matrix from the shape basis S to the body basis B (identity: long axis = body z-axis).
+    Matrix33r A_BS{Matrix33r::Identity()};
     CapsuleShape() = default;
-    CapsuleShape(real_t r, real_t h, const Matrix33r& localR = Matrix33r::Identity()) : radius(r), halfLength(h), localRotation(localR) {}
+    CapsuleShape(real_t r, real_t h, const Matrix33r& A_BS_ = Matrix33r::Identity()) : radius(r), halfLength(h), A_BS(A_BS_) {}
 };
 
 /// Flat-ended cylinder. Long axis runs along the body's local z-axis.

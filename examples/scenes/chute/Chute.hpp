@@ -63,7 +63,7 @@ public:
             const Vector3r extents(std::abs(o.sx), std::abs(o.sy), std::abs(o.sz));
 
             physics::CubeShape shape(extents);
-            physics::RigidState state{position, orientation};
+            physics::BodyState state{physics::Pose(position, orientation)};
             engine.addStaticBody(shape, state);
 
             maxZ = std::max(maxZ, o.z);
@@ -160,7 +160,7 @@ private:
             const Vector3r velocity = Vector3r(lateralSpeedDist(m_rng), lateralSpeedDist(m_rng), -fallSpeedDist(m_rng)) + towardCenter;
             const Vector3r angularVelocity(angVelDist(m_rng), angVelDist(m_rng), angVelDist(m_rng));
 
-            physics::RigidState state(candidatePos, velocity, orientation, angularVelocity);
+            physics::BodyState state(physics::Pose(candidatePos, orientation), velocity, angularVelocity);
             physics::RigidProps props = physics::RigidProps::withDensity((real_t)2500.0);
 
             int shapeType = shapeDist(m_rng);

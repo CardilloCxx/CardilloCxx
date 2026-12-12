@@ -10,7 +10,7 @@
 
 #include "../../misc/block_diagonal.hpp"  // invertSmallGeneral
 #include "../../misc/contact_rho.hpp"
-#include "../../rigid_body/rigid_body.hpp"
+#include "../body_kinematics.hpp"
 #include "../constraints/constraints.hpp"
 #include "contact_jacobian.hpp"
 
@@ -36,9 +36,9 @@ MatrixXXr selectActiveCols(const MatrixXXr& A, const std::vector<bool>& mask) {
 }
 
 // Resolves body index + velocity-vector [offset, dof) for one side of a constraint/contact.
-// Returns bodyIndex=-1, off=0, dof=0 for a static/absent entity (matches RigidBody::isStatic).
+// Returns bodyIndex=-1, off=0, dof=0 for a static/absent entity (matches isStaticBody).
 void resolveBodySide(const entt::registry& reg, const std::vector<int>& velOffsets, entt::entity e, int& bodyIndex, int& off, int& dof) {
-    if (RigidBody::isStatic(reg, e)) {
+    if (isStaticBody(reg, e)) {
         bodyIndex = -1;
         off = 0;
         dof = 0;
@@ -51,10 +51,9 @@ void resolveBodySide(const entt::registry& reg, const std::vector<int>& velOffse
 
 void appendContactSideContributions(const entt::registry& reg, const std::vector<int>& velOffsets, const collision::ContactSide& side,
                                     const std::array<Vector3r, 3>& directions, real_t sign, int dim, std::vector<BodyJacobianContribution>& out) {
-    const auto inertial = RigidBody::RigidState::inertial();
     for (int i = 0; i < side.count; ++i) {
         const auto& attachment = side.attachments[(size_t)i];
-        if (!reg.valid(attachment.entity) || RigidBody::isStatic(reg, attachment.entity)) continue;
+        if (!reg.valid(attachment.entity) || isStaticBody(reg, attachment.entity)) continue;
 
         const int bodyIndex = reg.get<C_BodyIndex>(attachment.entity).b;
         const int off = velOffsets[(size_t)bodyIndex];
@@ -64,10 +63,10 @@ void appendContactSideContributions(const entt::registry& reg, const std::vector
         contribution.offset = off;
         contribution.dof = dof;
         contribution.J = MatrixXXr::Zero(dim, dof);
-        const auto state = RigidBody::getState(reg, attachment.entity);
+        const Pose pose = readPose(reg, attachment.entity);
         for (int row = 0; row < dim; ++row) {
-            const Vector3r dirBody = transform::direction(directions[(size_t)row], inertial, state);
-            contribution.J.row(row) = buildContactRowByDof(dof, directions[(size_t)row], attachment.point_body, dirBody, sign * attachment.weight).head(dof).transpose();
+            const Vector3r& I_e = directions[(size_t)row];
+            contribution.J.row(row) = buildContactRowByDof(dof, I_e, attachment.B_r_CP, pose.inertialVectorToBody(I_e), sign * attachment.weight).head(dof).transpose();
         }
         out.push_back(std::move(contribution));
     }
@@ -152,33 +151,33 @@ CondensedTopology CondensedAssembler::buildTopology(real_t dt) const {
         const int nSp = (int)std::count(c_used.begin(), c_used.end(), true);
         if (nSp == 0) continue;
 
-        const bool addA = !RigidBody::isStatic(reg, constraint.a);
-        const bool addB = !RigidBody::isStatic(reg, constraint.b);
-        if (!addA && !addB) continue;
+        const bool add1 = !isStaticBody(reg, constraint.entity1);
+        const bool add2 = !isStaticBody(reg, constraint.entity2);
+        if (!add1 && !add2) continue;
 
         RowBlock blk;
         blk.kind = RowBlock::Kind::Spring;
         blk.dim = nSp;
         blk.offset = offset;
-        resolveBodySide(reg, velOffsets, constraint.a, blk.bodyIndexA, blk.aOff, blk.aDof);
-        resolveBodySide(reg, velOffsets, constraint.b, blk.bodyIndexB, blk.bOff, blk.bDof);
+        resolveBodySide(reg, velOffsets, constraint.entity1, blk.bodyIndex1, blk.off1, blk.dof1);
+        resolveBodySide(reg, velOffsets, constraint.entity2, blk.bodyIndex2, blk.off2, blk.dof2);
 
         // Constraint Jacobians are stored with 6 rows (v, omega); a point mass only has the first 3.
-        if (blk.aDof > 0) blk.Ja = selectActiveCols(constraint.WgA, c_used).transpose().leftCols(blk.aDof);  // dim x aDof
-        if (blk.bDof > 0) blk.Jb = selectActiveCols(constraint.WgB, c_used).transpose().leftCols(blk.bDof);
+        if (blk.dof1 > 0) blk.J1 = selectActiveCols(constraint.Wg1, c_used).transpose().leftCols(blk.dof1);  // dim x dof1
+        if (blk.dof2 > 0) blk.J2 = selectActiveCols(constraint.Wg2, c_used).transpose().leftCols(blk.dof2);
 
         blk.Gii = MatrixXXr::Zero(nSp, nSp);
-        if (blk.aDof > 0) {
-            if (const auto* gA = gyroBlockFor(blk.bodyIndexA, gyroBlocks))
-                blk.Gii.noalias() += blk.Ja * gA->topLeftCorner(blk.aDof, blk.aDof) * blk.Ja.transpose();
+        if (blk.dof1 > 0) {
+            if (const auto* g1 = gyroBlockFor(blk.bodyIndex1, gyroBlocks))
+                blk.Gii.noalias() += blk.J1 * g1->topLeftCorner(blk.dof1, blk.dof1) * blk.J1.transpose();
             else
-                blk.Gii.noalias() += blk.Ja * MinvDiag.segment(blk.aOff, blk.aDof).asDiagonal() * blk.Ja.transpose();
+                blk.Gii.noalias() += blk.J1 * MinvDiag.segment(blk.off1, blk.dof1).asDiagonal() * blk.J1.transpose();
         }
-        if (blk.bDof > 0) {
-            if (const auto* gB = gyroBlockFor(blk.bodyIndexB, gyroBlocks))
-                blk.Gii.noalias() += blk.Jb * gB->topLeftCorner(blk.bDof, blk.bDof) * blk.Jb.transpose();
+        if (blk.dof2 > 0) {
+            if (const auto* g2 = gyroBlockFor(blk.bodyIndex2, gyroBlocks))
+                blk.Gii.noalias() += blk.J2 * g2->topLeftCorner(blk.dof2, blk.dof2) * blk.J2.transpose();
             else
-                blk.Gii.noalias() += blk.Jb * MinvDiag.segment(blk.bOff, blk.bDof).asDiagonal() * blk.Jb.transpose();
+                blk.Gii.noalias() += blk.J2 * MinvDiag.segment(blk.off2, blk.dof2).asDiagonal() * blk.J2.transpose();
         }
         blk.complianceDiag = VectorXr::Zero(nSp);
 
@@ -193,32 +192,32 @@ CondensedTopology CondensedAssembler::buildTopology(real_t dt) const {
         const int nDa = (int)std::count(a_used.begin(), a_used.end(), true);
         if (nDa == 0) continue;
 
-        const bool addA = !RigidBody::isStatic(reg, constraint.a);
-        const bool addB = !RigidBody::isStatic(reg, constraint.b);
-        if (!addA && !addB) continue;
+        const bool add1 = !isStaticBody(reg, constraint.entity1);
+        const bool add2 = !isStaticBody(reg, constraint.entity2);
+        if (!add1 && !add2) continue;
 
         RowBlock blk;
         blk.kind = RowBlock::Kind::Damper;
         blk.dim = nDa;
         blk.offset = offset;
-        resolveBodySide(reg, velOffsets, constraint.a, blk.bodyIndexA, blk.aOff, blk.aDof);
-        resolveBodySide(reg, velOffsets, constraint.b, blk.bodyIndexB, blk.bOff, blk.bDof);
+        resolveBodySide(reg, velOffsets, constraint.entity1, blk.bodyIndex1, blk.off1, blk.dof1);
+        resolveBodySide(reg, velOffsets, constraint.entity2, blk.bodyIndex2, blk.off2, blk.dof2);
 
-        if (blk.aDof > 0) blk.Ja = selectActiveCols(constraint.WgammaA, a_used).transpose().leftCols(blk.aDof);
-        if (blk.bDof > 0) blk.Jb = selectActiveCols(constraint.WgammaB, a_used).transpose().leftCols(blk.bDof);
+        if (blk.dof1 > 0) blk.J1 = selectActiveCols(constraint.Wgamma1, a_used).transpose().leftCols(blk.dof1);
+        if (blk.dof2 > 0) blk.J2 = selectActiveCols(constraint.Wgamma2, a_used).transpose().leftCols(blk.dof2);
 
         blk.Gii = MatrixXXr::Zero(nDa, nDa);
-        if (blk.aDof > 0) {
-            if (const auto* gA = gyroBlockFor(blk.bodyIndexA, gyroBlocks))
-                blk.Gii.noalias() += blk.Ja * gA->topLeftCorner(blk.aDof, blk.aDof) * blk.Ja.transpose();
+        if (blk.dof1 > 0) {
+            if (const auto* g1 = gyroBlockFor(blk.bodyIndex1, gyroBlocks))
+                blk.Gii.noalias() += blk.J1 * g1->topLeftCorner(blk.dof1, blk.dof1) * blk.J1.transpose();
             else
-                blk.Gii.noalias() += blk.Ja * MinvDiag.segment(blk.aOff, blk.aDof).asDiagonal() * blk.Ja.transpose();
+                blk.Gii.noalias() += blk.J1 * MinvDiag.segment(blk.off1, blk.dof1).asDiagonal() * blk.J1.transpose();
         }
-        if (blk.bDof > 0) {
-            if (const auto* gB = gyroBlockFor(blk.bodyIndexB, gyroBlocks))
-                blk.Gii.noalias() += blk.Jb * gB->topLeftCorner(blk.bDof, blk.bDof) * blk.Jb.transpose();
+        if (blk.dof2 > 0) {
+            if (const auto* g2 = gyroBlockFor(blk.bodyIndex2, gyroBlocks))
+                blk.Gii.noalias() += blk.J2 * g2->topLeftCorner(blk.dof2, blk.dof2) * blk.J2.transpose();
             else
-                blk.Gii.noalias() += blk.Jb * MinvDiag.segment(blk.bOff, blk.bDof).asDiagonal() * blk.Jb.transpose();
+                blk.Gii.noalias() += blk.J2 * MinvDiag.segment(blk.off2, blk.dof2).asDiagonal() * blk.J2.transpose();
         }
         blk.complianceDiag = VectorXr::Zero(nDa);
 
@@ -227,12 +226,12 @@ CondensedTopology CondensedAssembler::buildTopology(real_t dt) const {
     }
     topo.damperRows = offset - topo.springRows;
 
-    // Contacts: reuse DynamicsAssembler::rebuildW_()'s own row ordering (impulse_base_index),
+    // Contacts: reuse DynamicsAssembler::rebuildW()'s own row ordering (impulse_base_index),
     // frictionless-then-frictional, instead of recomputing it.
     const auto& contacts = m_dyn->contacts();
     for (int ci = 0; ci < (int)contacts.size(); ++ci) {
         const auto& c = contacts[ci];
-        if (c.impulse_base_index < 0) continue;  // static-static, skipped by rebuildW_
+        if (c.impulse_base_index < 0) continue;  // static-static, skipped by rebuildW
         const int dim = c.impulse_size;          // 1 or 3
 
         RowBlock blk;
@@ -242,10 +241,10 @@ CondensedTopology CondensedAssembler::buildTopology(real_t dt) const {
         blk.mu = c.friction_mu;
         blk.contactIndex = ci;
 
-        // Row order matches DynamicsAssembler::rebuildW_(): normal, then tangent1, tangent2.
-        const std::array<Vector3r, 3> directions{c.normal, c.tangent1, c.tangent2};
-        appendContactSideContributions(reg, velOffsets, c.sideA, directions, (real_t)-1, dim, blk.bodyContributions);
-        appendContactSideContributions(reg, velOffsets, c.sideB, directions, (real_t)+1, dim, blk.bodyContributions);
+        // Row order matches DynamicsAssembler::rebuildW(): normal, then the tangents I_t1, I_t2.
+        const std::array<Vector3r, 3> directions{c.I_n, c.I_t1, c.I_t2};
+        appendContactSideContributions(reg, velOffsets, c.side1, directions, (real_t)-1, dim, blk.bodyContributions);
+        appendContactSideContributions(reg, velOffsets, c.side2, directions, (real_t)+1, dim, blk.bodyContributions);
 
         blk.Gii = MatrixXXr::Zero(dim, dim);
         for (const auto& contribution : blk.bodyContributions) {
@@ -278,8 +277,8 @@ CondensedTopology CondensedAssembler::buildTopology(real_t dt) const {
             for (const auto& contribution : blk.bodyContributions)
                 topo.blocksOfBody[(size_t)contribution.bodyIndex].push_back(i);
         } else {
-            if (blk.bodyIndexA >= 0) topo.blocksOfBody[(size_t)blk.bodyIndexA].push_back(i);
-            if (blk.bodyIndexB >= 0) topo.blocksOfBody[(size_t)blk.bodyIndexB].push_back(i);
+            if (blk.bodyIndex1 >= 0) topo.blocksOfBody[(size_t)blk.bodyIndex1].push_back(i);
+            if (blk.bodyIndex2 >= 0) topo.blocksOfBody[(size_t)blk.bodyIndex2].push_back(i);
         }
     }
 
@@ -391,17 +390,17 @@ VectorXr CondensedAssembler::rhs(const CondensedTopology& topo, real_t dt, real_
                 else
                     WMinvRhsVel.noalias() += contribution.J * MinvDiag.segment(contribution.offset, contribution.dof).cwiseProduct(rhs_vel.segment(contribution.offset, contribution.dof));
             }
-        } else if (blk.aDof > 0) {
-            if (const auto* gA = gyroBlockFor(blk.bodyIndexA, topo.gyroMinvBlocks))
-                WMinvRhsVel.noalias() += blk.Ja * (gA->topLeftCorner(blk.aDof, blk.aDof) * rhs_vel.segment(blk.aOff, blk.aDof));
+        } else if (blk.dof1 > 0) {
+            if (const auto* g1 = gyroBlockFor(blk.bodyIndex1, topo.gyroMinvBlocks))
+                WMinvRhsVel.noalias() += blk.J1 * (g1->topLeftCorner(blk.dof1, blk.dof1) * rhs_vel.segment(blk.off1, blk.dof1));
             else
-                WMinvRhsVel.noalias() += blk.Ja * MinvDiag.segment(blk.aOff, blk.aDof).cwiseProduct(rhs_vel.segment(blk.aOff, blk.aDof));
+                WMinvRhsVel.noalias() += blk.J1 * MinvDiag.segment(blk.off1, blk.dof1).cwiseProduct(rhs_vel.segment(blk.off1, blk.dof1));
         }
-        if (blk.bodyContributions.empty() && blk.bDof > 0) {
-            if (const auto* gB = gyroBlockFor(blk.bodyIndexB, topo.gyroMinvBlocks))
-                WMinvRhsVel.noalias() += blk.Jb * (gB->topLeftCorner(blk.bDof, blk.bDof) * rhs_vel.segment(blk.bOff, blk.bDof));
+        if (blk.bodyContributions.empty() && blk.dof2 > 0) {
+            if (const auto* g2 = gyroBlockFor(blk.bodyIndex2, topo.gyroMinvBlocks))
+                WMinvRhsVel.noalias() += blk.J2 * (g2->topLeftCorner(blk.dof2, blk.dof2) * rhs_vel.segment(blk.off2, blk.dof2));
             else
-                WMinvRhsVel.noalias() += blk.Jb * MinvDiag.segment(blk.bOff, blk.bDof).cwiseProduct(rhs_vel.segment(blk.bOff, blk.bDof));
+                WMinvRhsVel.noalias() += blk.J2 * MinvDiag.segment(blk.off2, blk.dof2).cwiseProduct(rhs_vel.segment(blk.off2, blk.dof2));
         }
 
         if (blk.kind == RowBlock::Kind::Spring) {
@@ -415,8 +414,8 @@ VectorXr CondensedAssembler::rhs(const CondensedTopology& topo, real_t dt, real_
                 for (const auto& contribution : blk.bodyContributions)
                     ufreeTerm.noalias() += contribution.J * u_free.segment(contribution.offset, contribution.dof);
             } else {
-                if (blk.aDof > 0) ufreeTerm.noalias() += blk.Ja * u_free.segment(blk.aOff, blk.aDof);
-                if (blk.bDof > 0) ufreeTerm.noalias() += blk.Jb * u_free.segment(blk.bOff, blk.bDof);
+                if (blk.dof1 > 0) ufreeTerm.noalias() += blk.J1 * u_free.segment(blk.off1, blk.dof1);
+                if (blk.dof2 > 0) ufreeTerm.noalias() += blk.J2 * u_free.segment(blk.off2, blk.dof2);
             }
             seg = ufreeTerm + m_dyn->contactVVec().segment(cOff, blk.dim);
         }
@@ -428,10 +427,10 @@ VectorXr CondensedAssembler::rhs(const CondensedTopology& topo, real_t dt, real_
 }
 
 namespace {
-// Returns the block's own Jacobian slice at body `b` (must be blk.bodyIndexA or blk.bodyIndexB).
-const MatrixXXr& jacobianAt(const RowBlock& blk, int b) { return (blk.bodyIndexA == b) ? blk.Ja : blk.Jb; }
-int offAt(const RowBlock& blk, int b) { return (blk.bodyIndexA == b) ? blk.aOff : blk.bOff; }
-int dofAt(const RowBlock& blk, int b) { return (blk.bodyIndexA == b) ? blk.aDof : blk.bDof; }
+// Returns the block's own Jacobian slice at body `b` (must be blk.bodyIndex1 or blk.bodyIndex2).
+const MatrixXXr& jacobianAt(const RowBlock& blk, int b) { return (blk.bodyIndex1 == b) ? blk.J1 : blk.J2; }
+int offAt(const RowBlock& blk, int b) { return (blk.bodyIndex1 == b) ? blk.off1 : blk.off2; }
+int dofAt(const RowBlock& blk, int b) { return (blk.bodyIndex1 == b) ? blk.dof1 : blk.dof2; }
 }  // namespace
 
 misc::BlockSparseLDLT CondensedAssembler::buildBilateralFactorization(const CondensedTopology& topo) const {

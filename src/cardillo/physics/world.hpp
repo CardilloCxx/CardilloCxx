@@ -79,7 +79,7 @@ class World {
     MatrixXXr getMass(entt::entity e) const;  // Linear Inertia and Angular Inertia
     // Inverse mass diagonal (vector), see getMassDiag
     VectorXr getMassInverseDiag(entt::entity e) const;
-    // Generalized inertia diagonal getter (body frame). Computes or retrieves best-known diag.
+    // Generalized inertia diagonal getter (body basis). Computes or retrieves best-known diag.
     Vector3r getInertiaDiag(entt::entity e) const;
     VectorXr getPosition(entt::entity e) const;         // Linear and angular combined
     VectorXr getVelocity(entt::entity e) const;         // Linear and angular combined
@@ -134,23 +134,22 @@ class World {
         return b;
     }
 
-    void applyForce(entt::entity e, const Vector3r& force_world, const Vector3r& torque_world);
-    // Apply a pure moment specified in world coordinates; internally converted to body frame
-    // (used when a torque is defined about an inertial-axis hinge).
-    void applyInertialTorque(entt::entity e, const Vector3r& torque_world);
+    // Accumulate a force I_force (inertial basis) acting at the center of mass for the next step.
+    void applyForce(entt::entity e, const Vector3r& I_force);
+    // Accumulate a moment B_moment (body basis) for the next step.
+    void applyMoment(entt::entity e, const Vector3r& B_moment);
     void makeStatic(entt::entity e);
 
     // Minimal setters
     void setPosition(entt::entity e, const Vector3r& p);
     void setOrientation(entt::entity e, const Quaternion4r& q);
-    void setLinearVelocity(entt::entity e, const Vector3r& v);
-    void setAngularVelocity(entt::entity e, const Vector3r& w);
-    void setVelocityByForce(entt::entity e, const Vector3r& v, const Vector3r& w);
+    void setLinearVelocity(entt::entity e, const Vector3r& v);   // inertial basis
+    void setAngularVelocity(entt::entity e, const Vector3r& w);  // body basis
     void setTrajectory(entt::entity e, std::function<TrajectoryPose(real_t)> positionFunc);
     void removeTrajectory(entt::entity e);
 
     void track(entt::entity e, const std::string& name);
-    // Surface (material) velocity of a body relative to the body, in body coordinates; see C_SurfaceVelocity.
+    // Surface (material) velocity of a body relative to the body, in the body basis; see C_SurfaceVelocity.
     void setSurfaceVelocity(entt::entity e, const Vector3r& v_body);
 };
 

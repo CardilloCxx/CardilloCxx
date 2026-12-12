@@ -100,7 +100,7 @@ VectorXr World::getVelocity(entt::entity e) const {
     if (m_reg.all_of<C_RigidBodyTag, C_PhysicsObject, C_LinearVelocity3, C_AngularVelocity3>(e)) {
         VectorXr v(6);
         v.head<3>() = m_reg.get<C_LinearVelocity3>(e).value; // linear velocity in inertial basis
-        v.tail<3>() = m_reg.get<C_AngularVelocity3>(e).value; // angular velocity in body-fixed basis
+        v.tail<3>() = m_reg.get<C_AngularVelocity3>(e).value; // angular velocity in body basis
         return v;
     }
     // Point mass
@@ -110,10 +110,10 @@ VectorXr World::getVelocity(entt::entity e) const {
 
     // This is required for kinematically driven bodies that come into contact.
     // A call of getVelocity manages the change in relative contact velocities.
-    auto state = RigidBody::getState(m_reg, e);
+    const physics::BodyState state = physics::readBodyState(m_reg, e);
     VectorXr v(6);
-    v.head<3>() = state.linearVelocity;
-    v.tail<3>() = state.angularVelocity;
+    v.head<3>() = state.linearVelocity(physics::Basis::Inertial);
+    v.tail<3>() = state.angularVelocity(physics::Basis::Body);
     return v;
 }
 
@@ -234,31 +234,26 @@ int World::numBodies() const {
     return m_num_bodies_cached;
 }
 
-void World::applyForce(entt::entity e, const Vector3r& force_world, const Vector3r& torque_body) {
+void World::applyForce(entt::entity e, const Vector3r& I_force) {
     if (!m_reg.valid(e)) return;
-    if (force_world.allFinite() && !force_world.isZero()) {
+    if (I_force.allFinite() && !I_force.isZero()) {
         if (m_reg.any_of<C_ExternalForce>(e))
-            m_reg.get<C_ExternalForce>(e).f += force_world;
+            m_reg.get<C_ExternalForce>(e).f += I_force;
         else
-            m_reg.emplace<C_ExternalForce>(e, C_ExternalForce{force_world});
-    }
-    if (torque_body.allFinite() && !torque_body.isZero()) {
-        if (m_reg.any_of<C_ExternalTorque>(e))
-            m_reg.get<C_ExternalTorque>(e).tau += torque_body;
-        else
-            m_reg.emplace<C_ExternalTorque>(e, C_ExternalTorque{torque_body});
+            m_reg.emplace<C_ExternalForce>(e, C_ExternalForce{I_force});
     }
     m_forces_dirty = true;
 }
 
-// Apply a pure moment expressed in world coordinates.
-void World::applyInertialTorque(entt::entity e, const Vector3r& torque_world) {
+void World::applyMoment(entt::entity e, const Vector3r& B_moment) {
     if (!m_reg.valid(e)) return;
-    if (!torque_world.allFinite() || torque_world.isZero()) return;
-    if (!m_reg.any_of<C_Orientation>(e)) return;
-    const Quaternion4r& q = m_reg.get<C_Orientation>(e).value;
-    const Vector3r torque_body = q.conjugate() * torque_world;  // R^T * tau_world
-    applyForce(e, Vector3r::Zero(), torque_body);
+    if (B_moment.allFinite() && !B_moment.isZero()) {
+        if (m_reg.any_of<C_ExternalTorque>(e))
+            m_reg.get<C_ExternalTorque>(e).tau += B_moment;
+        else
+            m_reg.emplace<C_ExternalTorque>(e, C_ExternalTorque{B_moment});
+    }
+    m_forces_dirty = true;
 }
 
 void World::makeStatic(entt::entity e) {
@@ -325,30 +320,10 @@ void World::setAngularVelocity(entt::entity e, const Vector3r& w) {
     markStateDirty();
 }
 
-void World::setVelocityByForce(entt::entity e, const Vector3r& v, const Vector3r& w) {
-    if (!m_reg.valid(e)) return;
-
-    Vector3r currentV = Vector3r::Zero();
-    Vector3r currentW = Vector3r::Zero();
-    if (m_reg.any_of<C_LinearVelocity3>(e)) currentV = m_reg.get<C_LinearVelocity3>(e).value;
-    if (m_reg.any_of<C_AngularVelocity3>(e)) currentW = m_reg.get<C_AngularVelocity3>(e).value;
-
-    Vector3r deltaV = currentV - v;
-    Vector3r deltaW = currentW - w;
-    const real_t dt = m_cfg.sim_dt;
-
-    if (!deltaV.isZero() || !deltaW.isZero()) {
-        real_t mass = (m_reg.any_of<C_Mass>(e) ? m_reg.get<C_Mass>(e).m : (real_t)0);
-        Vector3r inertia = (m_reg.any_of<C_InertiaDiag>(e) ? m_reg.get<C_InertiaDiag>(e).I : Vector3r::Zero());
-        applyForce(e, -deltaV * mass / dt, -deltaW.cwiseProduct(inertia) / dt);
-    }
-    m_forces_dirty = true;
-}
-
 void World::setTrajectory(entt::entity e, std::function<TrajectoryPose(real_t)> positionFunc) {
     if (!m_reg.valid(e)) return;
 
-    if (!RigidBody::isStatic(m_reg, e)) {
+    if (!physics::isStaticBody(m_reg, e)) {
         std::cout << "Warning: setTrajectory() called on non-static entity; making static.\n";
         makeStatic(e);
     }

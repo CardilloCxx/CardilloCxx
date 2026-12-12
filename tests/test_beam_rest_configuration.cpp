@@ -22,8 +22,8 @@ VectorXr beamError(const Vector3r& endpoint, const BeamSpringParams& springs) {
     PhysicsEngine engine(config);
     RigidProps props;
     props.mass = (real_t)1;
-    const auto a = engine.addRigidBody(CubeShape(Vector3r::Constant((real_t)0.1)), RigidState(Vector3r::Zero(), Quaternion4r::Identity()), props);
-    const auto b = engine.addRigidBody(CubeShape(Vector3r::Constant((real_t)0.1)), RigidState(endpoint, Quaternion4r::Identity()), props);
+    const auto a = engine.addRigidBody(CubeShape(Vector3r::Constant((real_t)0.1)), BodyState(Pose(Vector3r::Zero(), Quaternion4r::Identity())), props);
+    const auto b = engine.addRigidBody(CubeShape(Vector3r::Constant((real_t)0.1)), BodyState(Pose(endpoint, Quaternion4r::Identity())), props);
     const auto index = engine.addBeamConstraint(a, b, springs, BeamCrossSection::rectangular((real_t)0.1, (real_t)0.1));
     return engine.world().constraintPatterns()[index]->getConstraint().positionError;
 }

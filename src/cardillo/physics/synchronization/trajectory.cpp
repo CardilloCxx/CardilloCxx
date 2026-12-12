@@ -43,7 +43,7 @@ TrajectoryTwist differentiatePose(const TrajectoryPose& prev, const TrajectoryPo
     q0.normalize();
     q1 = MathHelper::alignQuaternionTo(q1.normalized(), q0);
 
-    // calculate relative quaternion in body-fixed basis
+    // calculate relative quaternion in body basis
     Quaternion4r dq = q0.conjugate() * q1;
     if (!dq.coeffs().allFinite() || dq.coeffs().squaredNorm() <= kEps) return out;
     dq.normalize();

@@ -19,7 +19,7 @@ public:
         using namespace cardillo;
         using namespace misc;
         // Simple ground
-        engine.addStaticBody(physics::CubeShape(Vector3r(15.0, 15.0, 0.1)), physics::RigidState(Vector3r(0,0,-0.1)));
+        engine.addStaticBody(physics::CubeShape(Vector3r(15.0, 15.0, 0.1)), physics::BodyState(physics::Pose(Vector3r(0,0,-0.1))));
 
         // Common material/geometry
         const size_t seg_arc = 160;         // smooth semicircles
@@ -36,20 +36,18 @@ public:
         // Create two rigid rods (the straight sides of the Ds), very heavy
         const Vector3r halfExtents((real_t)0.03, radius * 1.1, (real_t)0.03); // length 2R along Y
         m_leftRod = engine.addRigidBody(physics::CubeShape(halfExtents),
-                                     physics::RigidState(Vector3r(C.x() - radius * 0.8, 0, C.z()),
-                                       Quaternion4r(Eigen::AngleAxis<real_t>((real_t)M_PI, Vector3r::UnitY()))),
+                                     physics::BodyState(physics::Pose(Vector3r(C.x() - radius * 0.8, 0, C.z()), Quaternion4r(Eigen::AngleAxis<real_t>((real_t)M_PI, Vector3r::UnitY())))),
                                      physics::RigidProps((real_t)1e10));
         m_rightRod = engine.addRigidBody(physics::CubeShape(halfExtents),
-                                      physics::RigidState(Vector3r(C.x() + radius * 0.8, 0, C.z()),
-                                        Quaternion4r(Eigen::AngleAxis<real_t>((real_t)0.5*M_PI, Vector3r::UnitX()))),
+                                      physics::BodyState(physics::Pose(Vector3r(C.x() + radius * 0.8, 0, C.z()), Quaternion4r(Eigen::AngleAxis<real_t>((real_t)0.5*M_PI, Vector3r::UnitX())))),
                                       physics::RigidProps((real_t)1e10));
 
         // Build two half-circles in the XY-plane (normal Z), opening right and left
         const real_t thetaSpan = (real_t)M_PI;
         CircleSpline arc(Vector3r::Zero(), radius, Vector3r::UnitZ(), Vector3r::UnitX(), (real_t)(0.5*M_PI), thetaSpan);
 
-        auto arcRightEnds = engine.createBeam(arc, section, springs, physics::RigidState(Vector3r(-halfExtents.x(), 0, 0), m_leftRod, engine.ecs()),  physics::RigidProps::withDensity(density), seg_arc);
-        auto arcLeftEnds  = engine.createBeam(arc, section, springs, physics::RigidState(Vector3r(-halfExtents.x(), 0, 0), m_rightRod, engine.ecs()), physics::RigidProps::withDensity(density), seg_arc);
+        auto arcRightEnds = engine.createBeam(arc, section, springs, engine.stateRelativeTo(m_leftRod, physics::Pose(Vector3r(-halfExtents.x(), 0, 0))),  physics::RigidProps::withDensity(density), seg_arc);
+        auto arcLeftEnds  = engine.createBeam(arc, section, springs, engine.stateRelativeTo(m_rightRod, physics::Pose(Vector3r(-halfExtents.x(), 0, 0))), physics::RigidProps::withDensity(density), seg_arc);
 
         // Attach semicircle endpoints to corresponding rods to form two Ds
         engine.addRigidConstraint(m_leftRod,  arcRightEnds.first);
@@ -67,9 +65,9 @@ public:
         const real_t v_sep = (real_t)0.5;
         const real_t omega = (real_t)1.0;
         for (auto [rod, sign] : {std::pair<entt::entity, real_t>{m_leftRod, (real_t)-1}, {m_rightRod, (real_t)1}}) {
-            const VectorXr pose0 = engine.getPosition(rod);
-            const Vector3r p0 = pose0.head<3>();
-            const Quaternion4r q0 = Quaternion4r(pose0.tail<4>().data());
+            const physics::Pose pose0 = engine.getPose(rod);
+            const Vector3r p0 = pose0.position();
+            const Quaternion4r q0 = pose0.quaternion();
             engine.makeStatic(rod);
             engine.addTrajectory(rod, [=](real_t t) -> TrajectoryPose {
                 return TrajectoryPose{p0 + Vector3r(sign * v_sep * t, 0, 0), q0 * Quaternion4r(Eigen::AngleAxis<real_t>(omega * t, Vector3r::UnitX()))};

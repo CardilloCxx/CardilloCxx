@@ -15,23 +15,23 @@ namespace physics {
 
 class BodyFactory {
    public:
-    static entt::entity addRigidBody(World& sys, const physics::RigidShape& shape, const physics::RigidState& state, const physics::RigidProps& props) {
+    static entt::entity addRigidBody(World& sys, const physics::RigidShape& shape, const physics::BodyState& state, const physics::RigidProps& props) {
         return RigidBodyFactory::create(sys, shape, state, props);
     }
 
-    static entt::entity addStaticBody(World& sys, const physics::RigidShape& shape, const physics::RigidState& state) {
+    static entt::entity addStaticBody(World& sys, const physics::RigidShape& shape, const physics::BodyState& state) {
         physics::RigidProps props(0);
         return RigidBodyFactory::create(sys, shape, state, props);
     }
 
     static std::pair<entt::entity, entt::entity> createBeam(World& sys, const misc::SplinePattern& spline, const physics::BeamCrossSection& section, const physics::BeamSpringParams& springs,
-                                                            const physics::RigidState& stateDefaults, const physics::RigidProps& propsDefaults, size_t segments,
+                                                            const physics::BodyState& stateDefaults, const physics::RigidProps& propsDefaults, size_t segments,
                                                             collision::CollisionCoal* collision_mgr, BeamColliderMode colliderMode) {
         return BeamFactory::createBeam(sys, spline, section, springs, stateDefaults, propsDefaults, segments, collision_mgr, colliderMode);
     }
 
     static std::pair<entt::entity, entt::entity> createBeams(World& sys, const std::vector<const misc::SplinePattern*>& splines, const physics::BeamCrossSection& section,
-                                                             const physics::BeamSpringParams& springs, const physics::RigidState& stateDefaults, const physics::RigidProps& propsDefaults,
+                                                             const physics::BeamSpringParams& springs, const physics::BodyState& stateDefaults, const physics::RigidProps& propsDefaults,
                                                              size_t segments, collision::CollisionCoal* collision_mgr, BeamColliderMode colliderMode) {
         return BeamFactory::createBeams(sys, splines, section, springs, stateDefaults, propsDefaults, segments, collision_mgr, colliderMode);
     }

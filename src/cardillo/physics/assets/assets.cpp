@@ -7,7 +7,7 @@
 namespace cardillo {
 
 // Key helpers ------------------------------------------------------
-std::string PhysicsAssets::meshKey_(const std::string& path, const Vector3r& s, bool normalized) {
+std::string PhysicsAssets::meshKey(const std::string& path, const Vector3r& s, bool normalized) {
     std::ostringstream ss;
     ss.setf(std::ios::fixed);
     ss << std::setprecision(6);
@@ -21,11 +21,11 @@ struct MeshNormalizationResult {
     coal::BVHModelPtr_t bvh;  // normalized (if requested)
     Vector3r inertia_diag_unit{Vector3r::Zero()};
     real_t volume{(real_t)0.0};
-    Matrix33r Rpa{Matrix33r::Identity()};
+    Matrix33r A_MB{Matrix33r::Identity()};
     Vector3r com{0, 0, 0};
 };
 
-// Normalize mesh: scale, center at COM, rotate to principal axes
+// Normalize mesh: scale, center at COM, express in the principal-axes basis
 MeshNormalizationResult normalizeMesh(const std::string& meshPath, const Vector3r& scale) {
     MeshNormalizationResult out;
     coal::MeshLoader loader(coal::BV_AABB);
@@ -81,26 +81,25 @@ MeshNormalizationResult normalizeMesh(const std::string& meshPath, const Vector3
             (real_t)Icoal(2, 2);
     }
     // Principal axes
-    Matrix33r Rpa = Matrix33r::Identity();
+    Matrix33r A_MB = Matrix33r::Identity();
     Vector3r Idiag = Vector3r::Zero();
     if (Icom.allFinite()) {
         Eigen::SelfAdjointEigenSolver<Matrix33r> es(Icom);
         if (es.info() == Eigen::Success) {
-            Rpa = es.eigenvectors();
-            if (Rpa.determinant() < 0) Rpa.col(0) = -Rpa.col(0);
+            A_MB = es.eigenvectors();
+            if (A_MB.determinant() < 0) A_MB.col(0) = -A_MB.col(0);
             Idiag = es.eigenvalues();
         }
     }
-    out.Rpa = Rpa;
+    out.A_MB = A_MB;
     out.inertia_diag_unit = Idiag;
 
-    // Rotate to principal axes
+    // Express the vertices in the principal-axes basis
     std::vector<Vector3r> Vnorm;
     Vnorm.reserve(Vcentered.size());
     for (const auto& v : Vcentered) {
-        Vector3r vc((real_t)v[0], (real_t)v[1], (real_t)v[2]);
-        Vector3r vp = Rpa.transpose() * vc;
-        Vnorm.emplace_back(vp);
+        const Vector3r M_r_CV((real_t)v[0], (real_t)v[1], (real_t)v[2]);  // vertex V relative to the center of mass, mesh basis
+        Vnorm.emplace_back(A_MB.transpose() * M_r_CV);                    // B_r_CV, principal-axes basis
     }
     auto temp = std::make_shared<coal::BVHModel<coal::AABB>>();
     temp->beginModel();
@@ -205,7 +204,7 @@ std::pair<std::vector<Eigen::Vector2f>, bool> parseOBJUVs(const std::string& mes
 }  // namespace
 
 // Mesh builder -----------------------------------------------------
-MeshAsset PhysicsAssets::buildMeshAsset_(const std::string& path, const Vector3r& scale, bool normalized) const {
+MeshAsset PhysicsAssets::buildMeshAsset(const std::string& path, const Vector3r& scale, bool normalized) const {
     MeshAsset asset;
     try {
         if (normalized) {
@@ -213,7 +212,7 @@ MeshAsset PhysicsAssets::buildMeshAsset_(const std::string& path, const Vector3r
             asset.bvh = nm.bvh;
             asset.inertia_diag_unit = nm.inertia_diag_unit;
             asset.volume = nm.volume;
-            asset.Rpa = nm.Rpa;
+            asset.A_MB = nm.A_MB;
             asset.com = Vector3r((real_t)nm.com[0], (real_t)nm.com[1], (real_t)nm.com[2]);
             asset.normalized = true;
         } else {
@@ -235,10 +234,10 @@ MeshAsset PhysicsAssets::buildMeshAsset_(const std::string& path, const Vector3r
 
 // Public API -------------------------------------------------------
 const MeshAsset& PhysicsAssets::getMesh(const std::string& path, const Vector3r& scale, bool normalized) const {
-    const std::string key = meshKey_(path, scale, normalized);
+    const std::string key = meshKey(path, scale, normalized);
     auto it = m_meshCache.find(key);
     if (it != m_meshCache.end()) return it->second;
-    MeshAsset asset = buildMeshAsset_(path, scale, normalized);
+    MeshAsset asset = buildMeshAsset(path, scale, normalized);
     return m_meshCache.emplace(key, std::move(asset)).first->second;
 }
 

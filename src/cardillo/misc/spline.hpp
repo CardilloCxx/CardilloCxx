@@ -12,7 +12,7 @@ namespace misc {
 
 // Spline sample result: geometric + differential frame at a parameter alpha
 struct SplineSample {
-    Vector3r position;  // world-space position
+    Vector3r position;  // position, inertial basis
     Vector3r tangent;   // unit tangent (direction of increasing alpha)
     Vector3r normal;    // principal normal (orthogonal to tangent)
     Vector3r binormal;  // binormal = tangent x normal (right-handed)

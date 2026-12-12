@@ -16,7 +16,6 @@
 
 #include "../examples/scenes/torsional_oscillator/TorsionalOscillatorScene.hpp"
 #include <cardillo/physics/constraints/constraints.hpp>
-#include <cardillo/rigid_body/rigid_body.hpp>
 
 using namespace cardillo;
 
@@ -53,7 +52,6 @@ Run simulate(config::SolverType solver, real_t theta, real_t dt, real_t T) {
     physics::PhysicsEngine engine(cfg);
     TorsionalOscillatorScene scene;
     scene.populate(engine);
-    auto& reg = engine.ecs();
     const auto& joint = *engine.world().constraintPatterns().back();
 
     Run r;
@@ -68,7 +66,6 @@ Run simulate(config::SolverType solver, real_t theta, real_t dt, real_t T) {
         r.maxError = std::max(r.maxError, std::abs(phi - scene.closedForm(t)));
         r.maxAngle = std::max(r.maxAngle, std::abs(phi));
 
-        RigidBody::updateState(reg, scene.bar());  // constraints read the cached pose
         const VectorXr g = joint.getConstraint().positionError;
         for (int i : {0, 1, 2, 4, 5}) r.maxViolation = std::max(r.maxViolation, std::abs(g[i]));
     }

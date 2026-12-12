@@ -29,8 +29,8 @@ VectorXr compliances(const BeamSpringParams& springs, const BeamCrossSection& se
     PhysicsEngine engine(config);
     RigidProps props;
     props.mass = (real_t)1;
-    const auto a = engine.addRigidBody(CubeShape(Vector3r::Constant((real_t)0.01)), RigidState(Vector3r::Zero(), Quaternion4r::Identity()), props);
-    const auto b = engine.addRigidBody(CubeShape(Vector3r::Constant((real_t)0.01)), RigidState(Vector3r(L, 0, 0), Quaternion4r::Identity()), props);
+    const auto a = engine.addRigidBody(CubeShape(Vector3r::Constant((real_t)0.01)), BodyState(Pose(Vector3r::Zero(), Quaternion4r::Identity())), props);
+    const auto b = engine.addRigidBody(CubeShape(Vector3r::Constant((real_t)0.01)), BodyState(Pose(Vector3r(L, 0, 0), Quaternion4r::Identity())), props);
     const auto index = engine.addBeamConstraint(a, b, springs, section);
     return engine.world().constraintPatterns()[index]->getConstraint().Crows;
 }

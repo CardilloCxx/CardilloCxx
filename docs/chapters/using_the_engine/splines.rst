@@ -213,7 +213,7 @@ A single spline can be sampled into a beam chain with ``createBeam``:
        spline,
        section,
        springs,
-       RigidState{},
+       BodyState{},
        RigidProps::withDensity(1200.0),
        32);
 
@@ -232,7 +232,7 @@ For multiple connected spline pieces, use ``createBeams``:
        parts,
        section,
        springs,
-       RigidState{},
+       BodyState{},
        props,
        64);
 

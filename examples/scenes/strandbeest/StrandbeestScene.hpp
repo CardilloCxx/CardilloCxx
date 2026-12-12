@@ -75,18 +75,18 @@ public:
         Lengths L;
         const real_t baseAlphaDeg = 20.0; // crank angle for bar m (degrees)
         const real_t walkerLift = (real_t)0.85 + 0.01; // raise walker to clear ground
-        const Vector3r p2_world(params.dx, 0.0, params.dz + walkerLift);
+        const Vector3r p2_inertial(params.dx, 0.0, params.dz + walkerLift);
         const Vector3r planeNormal = Vector3r::UnitY(); // keep walker upright; leg plane normal
         const Vector3r xAxis = Vector3r::UnitX();
         const int nLegPairs = 8;
         // Ground cube with top surface at z=0 (replaces plane)
         physics::CubeShape groundShape{Vector3r((real_t)20.0, (real_t)20.0, (real_t)1.0)}; // half extents; 2m tall block
-        physics::RigidState groundState; groundState.position = Vector3r(0.0, 0.0, (real_t)-1.0); // top face at z=0
+        physics::BodyState groundState(physics::Pose(Vector3r(0.0, 0.0, (real_t)-1.0))); // top face at z=0
         physics::RigidProps groundProps; groundProps.visual = true; groundProps.collidable = true; groundProps.mass = std::nullopt;
         engine.addRigidBody(groundShape, groundState, groundProps);
 
         const real_t layerWidth = (real_t)0.12; // spacing between leg pair slices
-            buildWalker(engine, params, L, baseAlphaDeg, nLegPairs, p2_world, planeNormal, xAxis, layerWidth);
+            buildWalker(engine, params, L, baseAlphaDeg, nLegPairs, p2_inertial, planeNormal, xAxis, layerWidth);
     }
 
 private:
@@ -101,8 +101,8 @@ private:
     struct LegBuildResult {
         entt::entity mBeam{entt::null};
         entt::entity foot{entt::null};
-        Vector3r p1World{Vector3r::Zero()};
-        std::optional<Vector3r> hiWorld;
+        Vector3r p1Inertial{Vector3r::Zero()};
+        std::optional<Vector3r> hiInertial;
         std::vector<entt::entity> addedEntities;
     };
 
@@ -168,7 +168,7 @@ private:
     LegGeom3D buildLegGeom3D(const LegParams& params,
                              const Lengths& L,
                              real_t alpha_deg,
-                             const Vector3r& p2_world,
+                             const Vector3r& p2_inertial,
                              const Vector3r& planeNormal,
                              const Vector3r& xAxis,
                              const std::optional<Vector3r>& mjkOverride3D = std::nullopt) {
@@ -180,14 +180,14 @@ private:
         Vector3r v = n.cross(u).normalized();
         // if (v.dot(Vector3r::UnitZ()) < (real_t)0.0) v = -v; // keep vertical orientation consistent across mirrored legs
 
-        Vector3r p1_world = p2_world - (params.dx * u + params.dz * v);
+        Vector3r p1_inertial = p2_inertial - (params.dx * u + params.dz * v);
 
         LegGeom2D leg2d = buildLeg2D(params, L, alpha_deg);
         LegGeom3D leg3d;
         for (const auto& kv : leg2d.nodes) {
             const auto& name = kv.first;
             const Vector2r& pt = kv.second;
-            leg3d.nodes[name] = p1_world + pt.x() * u + pt.y() * v;
+            leg3d.nodes[name] = p1_inertial + pt.x() * u + pt.y() * v;
         }
         if (mjkOverride3D) leg3d.nodes["mjk"] = *mjkOverride3D;
         return leg3d;
@@ -232,7 +232,7 @@ private:
 
         // Feet disabled
         entt::entity foot = entt::null;
-        out.hiWorld = std::nullopt;
+        out.hiInertial = std::nullopt;
 
         // Hinge bars at a node using a chain (n-1 hinges instead of all pairs)
         auto hingeAt = [&](const std::string& node, const std::vector<std::string>& bars){
@@ -256,10 +256,10 @@ private:
         hingeAt("fgh",   {"f","g","h"});
         hingeAt("hi",    {"h","i"});
 
-        last_leg_world_ = leg3d;
+        m_last_leg_inertial = leg3d;
         out.mBeam = segEnt.count("m") ? segEnt["m"] : entt::null;
         out.foot = foot;
-        if (leg3d.nodes.count("p1")) out.p1World = leg3d.nodes.at("p1");
+        if (leg3d.nodes.count("p1")) out.p1Inertial = leg3d.nodes.at("p1");
         out.addedEntities = addedEntities;
         return out;
     }
@@ -269,13 +269,13 @@ private:
                   const LegParams& params,
                   const Lengths& L,
                   real_t alpha_deg,
-                  const Vector3r& p2_world,
+                  const Vector3r& p2_inertial,
                   const Vector3r& planeNormal,
                   const Vector3r& xAxis,
                   entt::entity frameBar) {
-        LegGeom3D legA = buildLegGeom3D(params, L, alpha_deg, p2_world, -planeNormal, xAxis);
+        LegGeom3D legA = buildLegGeom3D(params, L, alpha_deg, p2_inertial, -planeNormal, xAxis);
         std::optional<Vector3r> mjkShared = legA.nodes.count("mjk") ? std::make_optional(legA.nodes.at("mjk")) : std::nullopt;
-        LegGeom3D legB = buildLegGeom3D(params, L, 180.0- alpha_deg, p2_world, planeNormal, -xAxis);
+        LegGeom3D legB = buildLegGeom3D(params, L, 180.0- alpha_deg, p2_inertial, planeNormal, -xAxis);
 
         // First leg builds the shared m (p2->mjk); second leg reuses the same beam but keeps its own geometry
         entt::entity sharedM = entt::null;
@@ -296,7 +296,7 @@ private:
                   const Lengths& L,
                   real_t baseAlphaDeg,
                   int nPairs,
-                  const Vector3r& p2_world,
+                  const Vector3r& p2_inertial,
                   const Vector3r& planeNormal,
                   const Vector3r& xAxis,
                   real_t layerWidth) {
@@ -315,7 +315,7 @@ private:
         std::vector<Vector3r> frameCenters;
         const real_t pairSpacing = layerWidth;
         const real_t frameMargin = (real_t)0.02;
-        const real_t walkerLiftLocal = p2_world.z() - params.dz; // derive lift from provided p2
+        const real_t walkerLiftLocal = p2_inertial.z() - params.dz; // derive lift from provided p2
         const real_t axleZMin = params.dz + walkerLiftLocal; // p2 z
         const real_t axleZBase = walkerLiftLocal;            // p1 z
         const real_t axleMin = std::min(axleZBase, axleZMin);
@@ -329,18 +329,18 @@ private:
         real_t minU = std::numeric_limits<real_t>::infinity();
         real_t maxU = -std::numeric_limits<real_t>::infinity();
         for (int i = 0; i < nPairs; ++i) {
-            Vector3r p2Offset = p2_world + (real_t)i * pairSpacing * n;
+            Vector3r p2Offset = p2_inertial + (real_t)i * pairSpacing * n;
             p2Points.push_back(p2Offset);
             real_t phaseAlpha = baseAlphaDeg + (360.0 / nPairs) * i;
             LegGeom3D legA = buildLegGeom3D(params, L, phaseAlpha, p2Offset, -planeNormal, xAxis);
             LegGeom3D legB = buildLegGeom3D(params, L, 180.0- phaseAlpha, p2Offset, planeNormal, -xAxis);
             if (legA.nodes.count("p1")) {
-                real_t proj = (legA.nodes.at("p1") - p2_world).dot(u);
+                real_t proj = (legA.nodes.at("p1") - p2_inertial).dot(u);
                 minU = std::min(minU, proj);
                 maxU = std::max(maxU, proj);
             }
             if (legB.nodes.count("p1")) {
-                real_t proj = (legB.nodes.at("p1") - p2_world).dot(u);
+                real_t proj = (legB.nodes.at("p1") - p2_inertial).dot(u);
                 minU = std::min(minU, proj);
                 maxU = std::max(maxU, proj);
             }
@@ -350,7 +350,7 @@ private:
 
         // Frames between pair slices (nPairs-1), rigid and dynamic, oriented with leg plane
         for (int i = 0; i + 1 < nPairs; ++i) {
-            Vector3r center = p2_world + ((real_t)i + (real_t)0.5) * pairSpacing * n;
+            Vector3r center = p2_inertial + ((real_t)i + (real_t)0.5) * pairSpacing * n;
             center.z() = axleCenterZ; // vertically center around axles
             Vector3r v = n.cross(u).normalized();
             Vector3r halfExtents(halfWidthU, // span x to cover axle spacing
@@ -368,7 +368,7 @@ private:
 
         // Build pairs now that frames exist (each pair uses nearest mid-frame: last pair uses last frame)
         for (int i = 0; i < nPairs; ++i) {
-            Vector3r p2Offset = p2_world + (real_t)i * pairSpacing * n;
+            Vector3r p2Offset = p2_inertial + (real_t)i * pairSpacing * n;
             size_t fidx = (frames.empty()) ? 0 : std::min<size_t>(i, frames.size() - 1);
             entt::entity frameForPair = frames.empty() ? entt::null : frames[fidx];
             real_t phaseAlpha = baseAlphaDeg + (360.0 / nPairs) * i + 180.0 * i;
@@ -377,8 +377,8 @@ private:
             for (auto e : pair.second.addedEntities) pushEntity(e);
             if (pair.first.mBeam != entt::null) mBeams.push_back(pair.first.mBeam);
             // Capture p1 positions from each leg in the pair
-            p1LeftPoints.push_back(pair.first.p1World);
-            p1RightPoints.push_back(pair.second.p1World);
+            p1LeftPoints.push_back(pair.first.p1Inertial);
+            p1RightPoints.push_back(pair.second.p1Inertial);
         }
 
         auto addSingleAxle = [&](const std::vector<Vector3r>& pts)->entt::entity{
@@ -444,7 +444,7 @@ private:
         real_t radius = thickness * (real_t)0.5;
         real_t halfLen = len * (real_t)0.5; // extend beyond nodes so the capsule envelopes them
         physics::CapsuleShape shape{radius, halfLen};
-        physics::RigidState state; state.position = mid; state.setOrientation(q);
+        physics::BodyState state(physics::Pose(mid, q));
         physics::RigidProps props;
         props.visual = true;
         props.collidable = collidable;
@@ -458,7 +458,7 @@ private:
                                      const Quaternion4r& orientation,
                                      real_t density) {
         physics::CubeShape shape{halfExtents};
-        physics::RigidState state; state.position = center; state.setOrientation(orientation);
+        physics::BodyState state(physics::Pose(center, orientation));
         physics::RigidProps props;
         props.visual = true;
         props.collidable = false;
@@ -466,5 +466,5 @@ private:
         return engine.addRigidBody(shape, state, props);
     }
 
-    std::optional<LegGeom3D> last_leg_world_;
+    std::optional<LegGeom3D> m_last_leg_inertial;
 };

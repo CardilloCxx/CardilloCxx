@@ -22,7 +22,7 @@ struct NewtonACParams {
 //
 // G: the block's 3x3 mass-only Delassus matrix (RowBlock::Gii; contacts carry zero compliance, so
 //    this is the full local matrix -- no separate "+compliance" step needed).
-// xi: the block's current row velocity, xi = xi^free + Ja*du_A + Jb*du_B, evaluated at the
+// xi: the block's current row velocity, xi = xi^free + J1*du_1 + J2*du_2, evaluated at the
 //    CURRENT `lambda` (i.e. blockResidual()'s return value for this block).
 // lambda: in/out. On success, overwritten with the converged impulse (lambda[0] >= 0 guaranteed by
 //    construction of every case branch). Left UNCHANGED on failure.

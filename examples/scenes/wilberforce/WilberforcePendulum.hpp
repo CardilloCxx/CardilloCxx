@@ -55,14 +55,14 @@ public:
 
         // Build sequence of splines; create beams per spline and connect with rigid constraints.
         std::vector<const misc::SplinePattern*> parts{&helix};
-        auto endpoints = engine.createBeams(parts, section, springs, physics::RigidState{}, 
+        auto endpoints = engine.createBeams(parts, section, springs, physics::BodyState{}, 
                 physics::RigidProps::withDensity(density), segments, physics::BeamColliderMode::InterSegmentHull);
                 
         m_top = endpoints.first;
         // cube_constraint = engine.addRigidConstraint(m_top);
         engine.makeStatic(m_top);
         // TODO: I think `getPosition` should be named `getPose`
-        // VectorXr pose0 = engine.getPosition(m_top);
+        // const physics::Pose pose0 = engine.getPose(m_top);
         // Vector3r position0 = pose0.head<3>();
         // Quaternion4r orientation0 = Quaternion4r(pose0.tail<4>().data());
         // engine.addTrajectory(m_top,
@@ -82,12 +82,12 @@ public:
         // tunedMass *= 1.5;
         tunedMass *= 1.1;
 
-        m_bob = engine.addRigidBody(physics::MeshShape(std::string(CARDILLO_SOURCE_DIR) + "/res/meshes/bob3.obj"), physics::RigidState(Vector3r(0, 0, -0.025 - static_cast<real_t>(turns) * pitch - wireDiameter), Vector3r(0, 0, 0)),
+        m_bob = engine.addRigidBody(physics::MeshShape(std::string(CARDILLO_SOURCE_DIR) + "/res/meshes/bob3.obj"), physics::BodyState(physics::Pose(Vector3r(0, 0, -0.025 - static_cast<real_t>(turns) * pitch - wireDiameter)), Vector3r(0, 0, 0)),
                                     physics::RigidProps(tunedMass));
 
         // working:
         // Bob inertia diag: Ixx = 0.000105331, Iyy = 0.000124083, Izz = 0.000124083
-        // Bob inertia world frame:
+        // Bob inertia, inertial basis:
         //  0.000124083 -4.08802e-12  1.32047e-10
         // -4.08802e-12  0.000124083 -1.34392e-10
         //  1.32047e-10 -1.34392e-10  0.000105331
@@ -102,8 +102,8 @@ public:
         auto Idiag = engine.ecs().get<C_InertiaDiag>(m_bob).I;
         std::cout << "Bob inertia diag: Ixx = " << Idiag.x() << ", Iyy = " << Idiag.y() << ", Izz = " << Idiag.z() << std::endl;
 
-        auto RotMat = engine.ecs().get<C_Orientation>(m_bob).rotation;
-        std::cout << "Bob inertia world frame:\n" << RotMat * Idiag.asDiagonal() * RotMat.transpose() << std::endl;
+        const Matrix33r A_IB = engine.getPose(m_bob).transformationMatrix();
+        std::cout << "Bob inertia, inertial basis:\n" << A_IB * Idiag.asDiagonal() * A_IB.transpose() << std::endl;
         std::cout << "Bob mass: " << engine.getMass(m_bob).col(0).row(0) << " kg" << std::endl;
 
         // Constraint the bob to only allow vertical and torsional motion

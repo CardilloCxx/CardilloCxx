@@ -18,10 +18,10 @@ class StringTestScene : public SceneBase {
 
         const Vector3r topCubeHalfExtents((real_t)0.22, (real_t)0.22, (real_t)0.03);
         const Vector3r topCubeCenter((real_t)0.0, (real_t)0.0, (real_t)0.45);
-        m_topCube = engine.addStaticBody(physics::CubeShape(topCubeHalfExtents), physics::RigidState(topCubeCenter));
+        m_topCube = engine.addStaticBody(physics::CubeShape(topCubeHalfExtents), physics::BodyState(physics::Pose(topCubeCenter)));
 
         const Vector3r floorHalfExtents((real_t)1.2, (real_t)1.2, (real_t)0.05);
-        engine.addStaticBody(physics::CubeShape(floorHalfExtents), physics::RigidState(Vector3r(0, 0, -floorHalfExtents.z())));
+        engine.addStaticBody(physics::CubeShape(floorHalfExtents), physics::BodyState(physics::Pose(Vector3r(0, 0, -floorHalfExtents.z()))));
 
         const int nx = 9;
         const int ny = 7;
@@ -32,7 +32,7 @@ class StringTestScene : public SceneBase {
         const size_t segments = 16;
 
         physics::RigidProps stringProps = physics::RigidProps::withDensity((real_t)850.0);
-        physics::RigidState stateDefaults(Vector3r::Zero(), Vector3r::Zero(), Quaternion4r::Identity());
+        physics::BodyState stateDefaults;
 
         for (int ix = 0; ix < nx; ++ix) {
             for (int iy = 0; iy < ny; ++iy) {
@@ -53,8 +53,8 @@ class StringTestScene : public SceneBase {
                 LinearSpline spline(Vector3r(x, y, zTop), Vector3r(x, y, zBottom));
                 auto ends = engine.createBeam(spline, section, springs, stateDefaults, stringProps, segments);
                 engine.makeStatic(ends.first);
-                Vector3r pos = engine.getPosition(ends.second).head(3);
-                auto weight = engine.addRigidBody(physics::SphereShape(spacing * 0.25), physics::RigidState(pos), physics::RigidProps::withDensity((real_t)200.0));
+                Vector3r pos = engine.getPose(ends.second).position();
+                auto weight = engine.addRigidBody(physics::SphereShape(spacing * 0.25), physics::BodyState(physics::Pose(pos)), physics::RigidProps::withDensity((real_t)200.0));
                 engine.addRigidConstraint(ends.second, weight);
 
                 engine.disableCollisionBetween(ends.first, m_topCube);
@@ -64,7 +64,7 @@ class StringTestScene : public SceneBase {
         const Vector3r combHalfExtents((real_t)0.014, (real_t)0.18, (real_t)0.024);
         const Vector3r combStart((real_t)-0.20, (real_t)0.0, zBottom + (real_t)0.08);
 
-        m_combCube = engine.addRigidBody(physics::CubeShape(combHalfExtents), physics::RigidState(combStart, Vector3r::Zero(), Quaternion4r::Identity()), physics::RigidProps((real_t)45.0));
+        m_combCube = engine.addRigidBody(physics::CubeShape(combHalfExtents), physics::BodyState(physics::Pose(combStart, Quaternion4r::Identity()), Vector3r::Zero()), physics::RigidProps((real_t)45.0));
 
         // Velocity 0.5 sin(t) along x, prescribed through the pose.
         engine.makeStatic(m_combCube);

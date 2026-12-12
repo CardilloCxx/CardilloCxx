@@ -21,34 +21,34 @@ inline std::vector<Vector3r> ringFromEntityPose(const entt::registry& reg, entt:
     return ring;
 }
 
-BeamHullShape::BeamHullShape(const C_Collider_BeamHull& collider, const entt::registry& reg){
-    updateRings(collider, reg);
+BeamHullShape::BeamHullShape(const C_BeamHull& hull, const entt::registry& reg){
+    updateRings(hull, reg);
  }
 
-void BeamHullShape::updateRings(const C_Collider_BeamHull& collider, const entt::registry& reg) {
-    if (collider.radiusA > 0.0f && collider.radiusB > 0.0f) {
-        circular_ = true;
-        ringA_.clear();
-        ringB_.clear();
-        discA_.c = reg.get<C_Position3>(collider.endA).value;
-        discB_.c = reg.get<C_Position3>(collider.endB).value;
-        discA_.n = reg.get<C_Orientation>(collider.endA).rotation.col(0);
-        discB_.n = reg.get<C_Orientation>(collider.endB).rotation.col(0);
-        discA_.r = collider.radiusA;
-        discB_.r = collider.radiusB;
+void BeamHullShape::updateRings(const C_BeamHull& hull, const entt::registry& reg) {
+    if (hull.radiusLeft > 0 && hull.radiusRight > 0) {
+        m_circular = true;
+        m_ringLeft.clear();
+        m_ringRight.clear();
+        m_discLeft.c = reg.get<C_Position3>(hull.left).value;
+        m_discRight.c = reg.get<C_Position3>(hull.right).value;
+        m_discLeft.n = reg.get<C_Orientation>(hull.left).A_IB.col(0);
+        m_discRight.n = reg.get<C_Orientation>(hull.right).A_IB.col(0);
+        m_discLeft.r = hull.radiusLeft;
+        m_discRight.r = hull.radiusRight;
     } else {
-        circular_ = false;
-        discA_ = Disc{};
-        discB_ = Disc{};
-        ringA_ = ringFromEntityPose(reg, collider.endA, collider.polygonA);
-        ringB_ = ringFromEntityPose(reg, collider.endB, collider.polygonB);
+        m_circular = false;
+        m_discLeft = Disc{};
+        m_discRight = Disc{};
+        m_ringLeft = ringFromEntityPose(reg, hull.left, hull.polygonLeft);
+        m_ringRight = ringFromEntityPose(reg, hull.right, hull.polygonRight);
     }
-    recomputeLocalAABB_();
+    recomputeLocalAABB();
 }
 
-Vector3r BeamHullShape::endpointSupport(const Vector3r& dir, int endpoint) const {
-    if (circular_) {
-        const Disc& disc = endpoint == 0 ? discA_ : discB_;
+Vector3r BeamHullShape::endpointSupport(const Vector3r& dir, End end) const {
+    if (m_circular) {
+        const Disc& disc = end == End::Left ? m_discLeft : m_discRight;
         const Vector3r perp = dir - dir.dot(disc.n) * disc.n;
         const real_t len = perp.norm();
         if (len > std::numeric_limits<real_t>::epsilon() * dir.norm()) {
@@ -58,7 +58,7 @@ Vector3r BeamHullShape::endpointSupport(const Vector3r& dir, int endpoint) const
         return disc.c + disc.r * disc.n.cross(axis).normalized();
     }
 
-    const auto& ring = endpoint == 0 ? ringA_ : ringB_;
+    const auto& ring = end == End::Left ? m_ringLeft : m_ringRight;
     Vector3r support = Vector3r::Zero();
     real_t bestDot = -std::numeric_limits<real_t>::infinity();
     for (const auto& point : ring) {
@@ -71,17 +71,17 @@ Vector3r BeamHullShape::endpointSupport(const Vector3r& dir, int endpoint) const
     return support;
 }
 
-Vector3r BeamHullShape::endpointSupportEdge(const Vector3r& dir, const Vector3r& support, int endpoint, real_t tol) const {
-    if (circular_) return Vector3r::Zero();
-    const auto& ring = endpoint == 0 ? ringA_ : ringB_;
+Vector3r BeamHullShape::endpointSupportEdge(const Vector3r& dir, const Vector3r& support, End end, real_t tol) const {
+    if (m_circular) return Vector3r::Zero();
+    const auto& ring = end == End::Left ? m_ringLeft : m_ringRight;
     const auto it = std::find_if(ring.begin(), ring.end(), [&](const Vector3r& p) { return dir.dot(support - p) <= tol && (p - support).squaredNorm() > tol * tol; });
     return it == ring.end() ? Vector3r::Zero() : Vector3r(*it - support);
 }
 
 void BeamHullShape::computeShapeSupport(const Vector3r& dir, Vector3r& support, int& hint, coal::details::ShapeSupportData& /*data*/) const {
-    const Vector3r supportA = endpointSupport(dir, 0);
-    const Vector3r supportB = endpointSupport(dir, 1);
-    support = (dir.dot(supportA) >= dir.dot(supportB)) ? supportA : supportB;
+    const Vector3r supportRight = endpointSupport(dir, End::Right);
+    const Vector3r supportLeft = endpointSupport(dir, End::Left);
+    support = (dir.dot(supportRight) >= dir.dot(supportLeft)) ? supportRight : supportLeft;
     hint = 0;
 }
 
@@ -90,9 +90,9 @@ void BeamHullShape::computeShapeSupportSet(coal::SupportSet& supportSet, int& /*
     const Vector3r n = supportSet.getNormal();
 
     auto forEachCandidate = [&](auto&& f) {
-        if (circular_) {
-            for (int e = 0; e < 2; ++e) {
-                const Disc& d = e == 0 ? discA_ : discB_;
+        if (m_circular) {
+            for (const End e : {End::Right, End::Left}) {
+                const Disc& d = e == End::Left ? m_discLeft : m_discRight;
 
                 const real_t s = std::sqrt(std::max<real_t>(0, 1 - n.dot(d.n) * n.dot(d.n)));
                 if (2 * d.r * s <= tol) {
@@ -107,8 +107,8 @@ void BeamHullShape::computeShapeSupportSet(coal::SupportSet& supportSet, int& /*
                 }
             }
         } else {
-            for (const auto& p : ringA_) f(p);
-            for (const auto& p : ringB_) f(p);
+            for (const auto& p : m_ringRight) f(p);
+            for (const auto& p : m_ringLeft) f(p);
         }
     };
 
@@ -130,7 +130,7 @@ void BeamHullShape::computeShapeSupportSet(coal::SupportSet& supportSet, int& /*
     coal::details::computeSupportSetConvexHull(poly, supportSet.points());
 }
 
-void BeamHullShape::computeLocalAABB() { recomputeLocalAABB_(); }
+void BeamHullShape::computeLocalAABB() { recomputeLocalAABB(); }
 
 coal::CollisionGeometry* BeamHullShape::clone() const { return new BeamHullShape(*this); }
 
@@ -139,39 +139,39 @@ bool BeamHullShape::isEqual(const coal::CollisionGeometry& other) const {
     if (o == nullptr) return false;
 
     COAL_EQUAL_OPERATOR_CHECK(ShapeBase::isEqual(other));
-    COAL_EQUAL_OPERATOR_CHECK(circular_ == o->circular_);
-    if (circular_) {
-        COAL_EQUAL_OPERATOR_CHECK(discA_ == o->discA_);
-        COAL_EQUAL_OPERATOR_CHECK(discB_ == o->discB_);
+    COAL_EQUAL_OPERATOR_CHECK(m_circular == o->m_circular);
+    if (m_circular) {
+        COAL_EQUAL_OPERATOR_CHECK(m_discRight == o->m_discRight);
+        COAL_EQUAL_OPERATOR_CHECK(m_discLeft == o->m_discLeft);
     } else {
-        COAL_EQUAL_OPERATOR_CHECK(ringA_ == o->ringA_);
-        COAL_EQUAL_OPERATOR_CHECK(ringB_ == o->ringB_);
+        COAL_EQUAL_OPERATOR_CHECK(m_ringRight == o->m_ringRight);
+        COAL_EQUAL_OPERATOR_CHECK(m_ringLeft == o->m_ringLeft);
     }
     return true;
 }
 
-void BeamHullShape::recomputeLocalAABB_() {
+void BeamHullShape::recomputeLocalAABB() {
 
-    if (circular_) {
+    if (m_circular) {
         auto half = [](const Disc& D) -> Vector3r {
             return D.r * (Vector3r::Ones() - D.n.cwiseProduct(D.n)).cwiseMax(0).cwiseSqrt();
         };
-        const Vector3r hA = half(discA_), hB = half(discB_);
-        const Vector3r lo = (discA_.c - hA).cwiseMin(discB_.c - hB);
-        const Vector3r hi = (discA_.c + hA).cwiseMax(discB_.c + hB);
+        const Vector3r hRight = half(m_discRight), hLeft = half(m_discLeft);
+        const Vector3r lo = (m_discRight.c - hRight).cwiseMin(m_discLeft.c - hLeft);
+        const Vector3r hi = (m_discRight.c + hRight).cwiseMax(m_discLeft.c + hLeft);
         aabb_local = coal::AABB(lo, hi);
         aabb_center = aabb_local.center();
         aabb_radius = (hi - lo).norm() / 2;
         return;
     }
 
-    if (ringA_.empty() && ringB_.empty()) {
+    if (m_ringRight.empty() && m_ringLeft.empty()) {
         aabb_local = coal::AABB(Vector3r::Zero());
         aabb_center = Vector3r::Zero();
         aabb_radius = 0;
         return;
     }
-    Vector3r lo = ringA_.empty() ? ringB_.front() : ringA_.front();
+    Vector3r lo = m_ringRight.empty() ? m_ringLeft.front() : m_ringRight.front();
     Vector3r hi = lo;
     auto absorb = [&](const std::vector<Vector3r>& ring) {
         for (const auto& p : ring) {
@@ -179,8 +179,8 @@ void BeamHullShape::recomputeLocalAABB_() {
             hi = hi.cwiseMax(p);
         }
     };
-    absorb(ringA_);
-    absorb(ringB_);
+    absorb(m_ringRight);
+    absorb(m_ringLeft);
     aabb_local = coal::AABB(lo, hi);
     aabb_center = aabb_local.center();
     aabb_radius = (hi - lo).norm() / 2;

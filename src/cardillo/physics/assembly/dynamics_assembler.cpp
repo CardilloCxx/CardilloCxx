@@ -38,7 +38,7 @@ const VectorXr& DynamicsAssembler::fVecGyroscopic() {
 
 // ---------- Rebuild helpers ----------
 
-void DynamicsAssembler::rebuildMass_() {
+void DynamicsAssembler::rebuildMass() {
     const int Nb = m_world.numBodies();
     const int totalV = (m_body_vel_offsets.empty() ? 0 : m_body_vel_offsets.back());
     m_Minv_diag = VectorXr::Zero(totalV);
@@ -61,7 +61,7 @@ void DynamicsAssembler::rebuildMass_() {
     }
 }
 
-void DynamicsAssembler::rebuildForces_() {
+void DynamicsAssembler::rebuildForces() {
     const int Nb = m_world.numBodies();
     const int totalV = (m_body_vel_offsets.empty() ? 0 : m_body_vel_offsets.back());
     m_f_vec = VectorXr::Zero(totalV);
@@ -208,18 +208,17 @@ void DynamicsAssembler::assignDofs() {
     }
 }
 
-void DynamicsAssembler::rebuildW_() {
+void DynamicsAssembler::rebuildW() {
     auto sc = m_timings->scope(misc::TimingManager::TimerId::RebuildContactJacobians);
  
     auto& contacts = *m_contacts_ptr;
     const int C_all = (int)contacts.size();
     const auto& reg = m_world.ecs();
     const bool frictionEnabled = m_world.config().friction_enable;
-    const auto inertial = RigidBody::RigidState::inertial();
  
     const auto sideIsDynamic = [&](const collision::ContactSide& side) {
         for (int k = 0; k < side.count; ++k) {
-            if (!RigidBody::isStatic(reg, side.attachments[(size_t)k].entity)) return true;
+            if (!isStaticBody(reg, side.attachments[(size_t)k].entity)) return true;
         }
         return false;
     };
@@ -241,7 +240,7 @@ void DynamicsAssembler::rebuildW_() {
  
     
     std::size_t attachmentCount = 0;
-    for (const auto& c : contacts) attachmentCount += (std::size_t)(c.sideA.count + c.sideB.count);
+    for (const auto& c : contacts) attachmentCount += (std::size_t)(c.side1.count + c.side2.count);
     std::vector<Eigen::Triplet<real_t>> trips;
     trips.reserve(attachmentCount * (frictionEnabled ? 18 : 6));
  
@@ -261,7 +260,7 @@ void DynamicsAssembler::rebuildW_() {
             const bool frictional = frictionEnabled && c.friction_mu > (real_t)0;
             if (frictional != frictionPass) continue;
  
-            if (!sideIsDynamic(c.sideA) && !sideIsDynamic(c.sideB)) {
+            if (!sideIsDynamic(c.side1) && !sideIsDynamic(c.side2)) {
                 c.impulse_base_index = -1;  // static-static: no rows, don't leave stale indices behind
                 c.impulse_size = 0;
                 continue;
@@ -274,28 +273,29 @@ void DynamicsAssembler::rebuildW_() {
             c.impulse_size = nRows;
             (frictional ? m_numFrictionalContacts : m_numFrictionlessContacts)++;
  
-            const Restitution ra = sideRestitution(c.sideA);
-            const Restitution rb = sideRestitution(c.sideB);
-            const std::array<Vector3r, 3> dirs = {c.normal, c.tangent1, c.tangent2};
+            const Restitution r1 = sideRestitution(c.side1);
+            const Restitution r2 = sideRestitution(c.side2);
+            const std::array<Vector3r, 3> dirs = {c.I_n, c.I_t1, c.I_t2};
             for (int r = 0; r < nRows; ++r) {
-                m_restitution_vec[rowBase + r] = r == 0 ? std::min(ra.normal, rb.normal) : std::min(ra.tangential, rb.tangential);
+                m_restitution_vec[rowBase + r] = r == 0 ? std::min(r1.normal, r2.normal) : std::min(r1.tangential, r2.tangential);
                 if (frictional) m_mu_vec[rowBase + r] = c.friction_mu;
             }
  
             const auto accumulateSide = [&](const collision::ContactSide& side, real_t sign) {
                 for (int k = 0; k < side.count; ++k) {
                     const auto& att = side.attachments[(size_t)k];
-                    const bool dyn = !RigidBody::isStatic(reg, att.entity);
-                    const auto state = RigidBody::getState(reg, att.entity);
+                    const bool dyn = !isStaticBody(reg, att.entity);
+                    const Pose pose = readPose(reg, att.entity);
                     const real_t w = sign * att.weight;
 
                     // Surface velocity of this attachment (conveyor belts): a known velocity of the
                     // material point at the contact, projected onto the contact tangent plane, so it
                     // only enters the tangential rows.
                     if (const auto* sv = reg.try_get<C_SurfaceVelocity>(att.entity)) {
-                        const Vector3r v = reg.all_of<C_Orientation>(att.entity) ? Vector3r(reg.get<C_Orientation>(att.entity).rotation * sv->value) : sv->value;
-                        const Vector3r vTangent = v - v.dot(c.normal) * c.normal;
-                        for (int r = 0; r < nRows; ++r) m_contact_v_vec[rowBase + r] += w * dirs[(size_t)r].dot(vTangent);
+                        // sv->value is given in the body basis
+                        const Vector3r I_v = reg.all_of<C_Orientation>(att.entity) ? Vector3r(reg.get<C_Orientation>(att.entity).A_IB * sv->value) : sv->value;
+                        const Vector3r I_v_tangent = I_v - I_v.dot(c.I_n) * c.I_n;
+                        for (int r = 0; r < nRows; ++r) m_contact_v_vec[rowBase + r] += w * dirs[(size_t)r].dot(I_v_tangent);
                     }
  
                     int col0 = 0, dof = 0;
@@ -314,8 +314,8 @@ void DynamicsAssembler::rebuildW_() {
                     if (dof == 0) continue;
  
                     for (int r = 0; r < nRows; ++r) {
-                        const Vector3r dirBody = transform::direction(dirs[(size_t)r], inertial, state);
-                        const Vector6r row = buildContactRowByDof(dof, dirs[(size_t)r], att.point_body, dirBody, w);
+                        const Vector3r& I_e = dirs[(size_t)r];
+                        const Vector6r row = buildContactRowByDof(dof, I_e, att.B_r_CP, pose.inertialVectorToBody(I_e), w);
                         if (dyn) {
                             for (int j = 0; j < dof; ++j) {
                                 if (row[j] != (real_t)0) trips.emplace_back(rowBase + r, col0 + j, row[j]);
@@ -326,8 +326,8 @@ void DynamicsAssembler::rebuildW_() {
                     }
                 }
             };
-            accumulateSide(c.sideA, (real_t)-1);
-            accumulateSide(c.sideB, (real_t)+1);
+            accumulateSide(c.side1, (real_t)-1);
+            accumulateSide(c.side2, (real_t)+1);
         }
     }
  
@@ -357,7 +357,7 @@ void DynamicsAssembler::setContactPercussions(const VectorXr& percussions) {
 }
 
 // Rebuild auxiliary block matrices derived from W and current contacts/state.
-void DynamicsAssembler::rebuildInteractionW_() {
+void DynamicsAssembler::rebuildInteractionW() {
     auto sc = m_timings->scope(misc::TimingManager::TimerId::RebuildConstraintJacobians);
 
     // Build m_Wg/m_Wgamma and diagonals from new constraint patterns first, then legacy springs
@@ -409,19 +409,19 @@ void DynamicsAssembler::rebuildInteractionW_() {
         auto velDamper = velSrc;
         const int nrows = (int)constraint.Crows.size();
 
-        bool addA = !RigidBody::isStatic(reg, constraint.a);
-        bool addB = !RigidBody::isStatic(reg, constraint.b);
+        bool add1 = !isStaticBody(reg, constraint.entity1);
+        bool add2 = !isStaticBody(reg, constraint.entity2);
 
-        if (!addA && !addB) continue;
-        if (!addA) {
-            const VectorXr vA = m_world.getVelocity(constraint.a);
-            velSpring += constraint.WgA.transpose() * vA;
-            velDamper += constraint.WgammaA.transpose() * vA;
+        if (!add1 && !add2) continue;
+        if (!add1) {
+            const VectorXr v1 = m_world.getVelocity(constraint.entity1);
+            velSpring += constraint.Wg1.transpose() * v1;
+            velDamper += constraint.Wgamma1.transpose() * v1;
         }
-        if (!addB) {
-            const VectorXr vB = m_world.getVelocity(constraint.b);
-            velSpring += constraint.WgB.transpose() * vB;
-            velDamper += constraint.WgammaB.transpose() * vB;
+        if (!add2) {
+            const VectorXr v2 = m_world.getVelocity(constraint.entity2);
+            velSpring += constraint.Wg2.transpose() * v2;
+            velDamper += constraint.Wgamma2.transpose() * v2;
         }
 
         // Spring rows. Crows/Arows hold compliances (1/stiffness, 1/damping); a row with infinite
@@ -434,8 +434,8 @@ void DynamicsAssembler::rebuildInteractionW_() {
                 g_error_vec.push_back(posError[i]);
                 const int row = springRowCounter++;
                 constraint.c_used[i] = true;
-                if (addA && i < constraint.WgA.cols()) emitColRef(m_Wg, row, constraint.a, constraint.WgA.col(i));
-                if (addB && i < constraint.WgB.cols()) emitColRef(m_Wg, row, constraint.b, constraint.WgB.col(i));
+                if (add1 && i < constraint.Wg1.cols()) emitColRef(m_Wg, row, constraint.entity1, constraint.Wg1.col(i));
+                if (add2 && i < constraint.Wg2.cols()) emitColRef(m_Wg, row, constraint.entity2, constraint.Wg2.col(i));
             }
         }
         // Damper rows
@@ -447,8 +447,8 @@ void DynamicsAssembler::rebuildInteractionW_() {
                 A_vel.push_back(velDamper[i]);
                 const int row = damperRowCounter++;
                 constraint.a_used[i] = true;
-                if (addA && i < constraint.WgammaA.cols()) emitColRef(m_Wgamma, row, constraint.a, constraint.WgammaA.col(i));
-                if (addB && i < constraint.WgammaB.cols()) emitColRef(m_Wgamma, row, constraint.b, constraint.WgammaB.col(i));
+                if (add1 && i < constraint.Wgamma1.cols()) emitColRef(m_Wgamma, row, constraint.entity1, constraint.Wgamma1.col(i));
+                if (add2 && i < constraint.Wgamma2.cols()) emitColRef(m_Wgamma, row, constraint.entity2, constraint.Wgamma2.col(i));
             }
         }
     }
@@ -518,7 +518,7 @@ void DynamicsAssembler::refreshState() {
         m_body_pos_offsets[(size_t)Nb] = offQ;
         m_numV = offV;
         m_numQ = offQ;
-        rebuildMass_();
+        rebuildMass();
         m_collision_mgr->rebuild();
     }
 
@@ -527,7 +527,7 @@ void DynamicsAssembler::refreshState() {
     }
 
     if (m_world.consumeForcesDirty() || structureChanged) {
-        rebuildForces_();
+        rebuildForces();
     }
 }
 
@@ -560,8 +560,8 @@ void DynamicsAssembler::updateStateDependentTerms(real_t dt) {
         DerivedEntitySync::updateEntities(m_world, dt, ((real_t)1 - m_cfg.moreau_theta) * dt);
     }
     updateContactsFromSystem();
-    rebuildW_();
-    rebuildInteractionW_();
+    rebuildW();
+    rebuildInteractionW();
 }
 
 }  // namespace cardillo::physics

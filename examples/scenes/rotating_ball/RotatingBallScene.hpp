@@ -17,7 +17,7 @@ public:
 
         // Ground plane for visual + collision
     physics::PlaneShape groundShape{Vector3r(0,0,1), Vector3r(0,1,0), (real_t)5.0, (real_t)5.0};
-    physics::RigidState groundState;
+    physics::BodyState groundState(physics::Pose(Vector3r::Zero()));
     engine.addStaticBody(groundShape, groundState);
 
         const real_t mass = (real_t)1.0;
@@ -26,12 +26,12 @@ public:
         // High-spin sphere dropped from height
         const Vector3r position1(0.0, 0.0, 1.0);
         const Vector3r angularVelocity1((real_t)0.0, (real_t)50.0, (real_t)0.0);
-        entt::entity highSpin = engine.addRigidBody(physics::SphereShape(radius), physics::RigidState(position1, Vector3r::Zero(), angularVelocity1), physics::RigidProps(mass));
+        entt::entity highSpin = engine.addRigidBody(physics::SphereShape(radius), physics::BodyState(physics::Pose(position1), Vector3r::Zero(), angularVelocity1), physics::RigidProps(mass));
 
         // Lower-spin sphere
         const Vector3r position2(0.0, 1.0, 1.0);
         const Vector3r angularVelocity2((real_t)0.0, (real_t)10.0, (real_t)0.0);
-        entt::entity lowSpin = engine.addRigidBody(physics::SphereShape(radius), physics::RigidState(position2, Vector3r::Zero(), angularVelocity2), physics::RigidProps(mass));
+        entt::entity lowSpin = engine.addRigidBody(physics::SphereShape(radius), physics::BodyState(physics::Pose(position2), Vector3r::Zero(), angularVelocity2), physics::RigidProps(mass));
 
         engine.track(highSpin, "rot_ball_high");
         engine.track(lowSpin, "rot_ball_low");

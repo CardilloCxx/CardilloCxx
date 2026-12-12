@@ -1,7 +1,7 @@
 Constraints and Joints
 ======================
 
-Constraints couple two bodies (or a body to the world) by restricting
+Constraints couple two bodies (or a body to the inertial frame) by restricting
 translation and/or rotation. Every factory method on :cpp:class:`PhysicsEngine <cardillo::physics::PhysicsEngine>`
 a :cpp:class:`ConstraintFactory <cardillo::physics::ConstraintFactory>` inserts
 a :cpp:struct:`ConstraintPattern <cardillo::physics::ConstraintPattern>` into the world's constraint list, and marks the
@@ -19,7 +19,7 @@ you need to drive the constraint velocity at runtime with
 JointFrame (specifying where and how a joint attaches)
 
 :cpp:struct:`JointFrame <cardillo::physics::JointFrame>` describes the
-position and orientation of the joint in some reference frame:
+position and orientation of the joint frame J relative to a reference frame R:
 
 .. list-table::
    :header-rows: 1
@@ -28,18 +28,19 @@ position and orientation of the joint in some reference frame:
    * - Field
      - Default
      - Meaning
-   * - ``r_refJ``
+   * - ``R_r_RJ``
      - ``(0, 0, 0)``
-     - Joint origin expressed in the reference frame (or in inertial frame when
-       ``ref`` is empty).
-   * - ``A_refJ``
+     - Joint origin J relative to the origin R of the reference frame, in the basis R. The
+       letter R names both the origin and the basis of the reference frame: the center of mass
+       and the body basis of ``ref``, or the inertial origin and basis when ``ref`` is empty.
+   * - ``A_RJ``
      - ``Identity``
-     - 3×3 rotation matrix defining the joint's local axes in the reference
-       frame. **Column 0 is the primary (hinge) axis** used by revolute joints.
+     - Transformation matrix from the joint basis to the basis of the reference
+       frame (its columns are the joint axes). **Column 0 is the primary (hinge) axis** used by revolute joints.
        Columns 1 and 2 are the blocked rotation axes.
    * - ``ref``
      - ``nullopt``
-     - Optional entity whose current frame defines ``r_refJ`` and ``A_refJ``.
+     - Optional entity whose current frame defines ``R_r_RJ`` and ``A_RJ``.
        When empty the values are taken directly in inertial coordinates.
 
 The most convenient constructor is :cpp:func:`JointFrame::fromAxis <cardillo::physics::JointFrame::fromAxis>` (also exposed in the API as :cpp:func:`JointFrame::fromAxis <cardillo::physics::JointFrame::fromAxis>`):
@@ -51,25 +52,25 @@ The most convenient constructor is :cpp:func:`JointFrame::fromAxis <cardillo::ph
   JointFrame jf = JointFrame::fromAxis(Vector3r pivot, Vector3r axis,
                                         std::optional<entt::entity> ref = {});
 
-   // Hinge at world origin, rotating around the Y axis
+   // Hinge at the inertial origin, rotating around the Y axis
    JointFrame jf = JointFrame::fromAxis(Vector3r::Zero(), Vector3r::UnitY());
 
-   // Hinge at a world point, in body A's local frame
+   // Hinge given relative to body 1 (center of mass and body basis)
    JointFrame jf = JointFrame::fromAxis(
-       Vector3r(0.02, 0.0, 0.035),   // pivot in body A's frame
-       Vector3r::UnitX(),            // hinge axis in body A's frame
-       bodyA                         // reference entity
+       Vector3r(0.02, 0.0, 0.035),   // pivot relative to the center of mass of body 1, its body basis
+       Vector3r::UnitX(),            // hinge axis in the body basis of body 1
+       body1                         // reference entity
    );
 
-You can also build a ``JointFrame`` directly from a world position and
-rotation matrix:
+You can also build a ``JointFrame`` directly from the position ``R_r_RJ`` and the
+transformation matrix ``A_RJ`` (joint basis to reference basis; the inertial basis when ``ref`` is empty):
 
 .. code-block:: cpp
 
-   JointFrame jf(Vector3r pivot, Matrix33r orientation);
+   JointFrame jf(Vector3r R_r_RJ, Matrix33r A_RJ, std::optional<entt::entity> ref = {});
 
 .. note::
-   When ``ref`` is set to an entity, ``r_refJ`` and the columns of ``A_refJ``
+   When ``ref`` is set to an entity, ``R_r_RJ`` and the columns of ``A_RJ``
    are expressed in that entity's **current** frame at constraint-creation time.
    Changes to the entity's pose after creation do not retroactively update the
    stored attachment offsets.
@@ -103,7 +104,7 @@ row (1 DOF).
 .. code-block:: cpp
 
      size_t idx = engine.addLinearDistanceConstraint(
-       entt::entity a,                      // body A (or entt::null for world)
+       entt::entity a,                      // body A (or entt::null for the inertial frame)
        entt::entity b,                      // body B
        Vector3r rA_local = Vector3r::Zero(), // attachment offset in body A frame
        Vector3r rB_local = Vector3r::Zero(), // attachment offset in body B frame
@@ -129,16 +130,16 @@ velocity using :cpp:func:`PhysicsEngine::setConstraintScalarVelocity <cardillo::
 addRigidConstraint
 ~~~~~~~~~~~~~~~~~~
 
-Fully welds body ``b`` to body ``a`` (or to the world when ``b`` is
+Fully welds body ``b`` to body ``a`` (or to the inertial frame when ``b`` is
 ``entt::null``). Equivalent to locking all 6 DOF (3 translation + 3 rotation)
 with infinite stiffness. The joint position is taken as body ``a``'s current
-world position at call time.
+position at call time.
 
 .. code-block:: cpp
 
   size_t idx = engine.addRigidConstraint(
-       entt::entity a,             // reference body (or entt::null for world)
-       entt::entity b = entt::null // body to pin (null → pins 'a' to world)
+       entt::entity a,             // reference body (or entt::null for the inertial frame)
+       entt::entity b = entt::null // body to pin (null → pins 'a' to the inertial frame)
    );
 
    engine.addRigidConstraint(wall, bracket); // weld bracket to wall
@@ -147,7 +148,7 @@ addHingeConstraint
 ~~~~~~~~~~~~~~~~~~
 
 The most commonly used joint. Allows rotation around a single axis (the
-x-column of ``frame.A_refJ``) while locking all other DOF. An optional torsional
+x-column of ``frame.A_RJ``) while locking all other DOF. An optional torsional
 spring/damper can be added around the hinge axis. The spring acts on the
 unwrapped rotation angle :math:`\varphi` about the hinge axis (torque
 :math:`-K_\mathrm{axis}\,\varphi`), so it stays linear beyond 180 degrees and over
@@ -184,11 +185,11 @@ Parameters:
    * - ``a``, ``b``
      - auto
      - The two bodies. Pass ``entt::null`` for ``b`` to pin body ``a`` to the
-       world (useful for rollers, wall-mounted hinges, etc.).
+       inertial frame (useful for rollers, wall-mounted hinges, etc.).
    * - ``frame``
      - required
-     - Defines the pivot world position and the hinge axis (col 0 of
-       ``A_refJ``). Build it with ``JointFrame::fromAxis(pivot, axis)``.
+     - Defines the pivot position and the hinge axis (col 0 of
+       ``A_RJ``). Build it with ``JointFrame::fromAxis(pivot, axis)``.
    * - ``K_axis``
      - ``0``
      - Torsional spring stiffness around the hinge axis (Nm/rad). ``0`` = free
@@ -213,14 +214,14 @@ Parameters:
 
 .. code-block:: cpp
 
-   // Free hinge at world origin, rotating around Y
+   // Free hinge at the inertial origin, rotating around Y
    JointFrame frame = JointFrame::fromAxis(Vector3r::Zero(), Vector3r::UnitY());
    engine.addHingeConstraint(base, arm, frame);
 
    // Spring hinge with damping; mimics a torsional rubber bushing
    engine.addHingeConstraint(base, arm, frame, 200.0, 5.0);
 
-   // Wall-mounted roller (body pinned to world)
+   // Wall-mounted roller (body pinned to the inertial frame)
    engine.addHingeConstraint(roller, entt::null,
        JointFrame::fromAxis(rollerCenter, Vector3r::UnitY()),
        0.0, 0.001);  // near-frictionless rotation
@@ -279,7 +280,7 @@ joint frame) can be independently stiffened or left free.
    );
 
 All six stiffness and damping components are expressed in the **joint frame**
-(the frame defined by ``frame.A_refJ``):
+(the frame defined by ``frame.A_RJ``):
 
 - ``K_trans[0]`` / ``D_trans[0]`` -- spring/damper along joint x-axis
 - ``K_trans[1]`` / ``D_trans[1]`` -- spring/damper along joint y-axis

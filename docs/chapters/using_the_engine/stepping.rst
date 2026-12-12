@@ -57,24 +57,27 @@ any time:
 Applying external forces
 ------------------------
 
-Force and torque are accumulated on the entity for the next assembly pass, then
+Force and moment are accumulated on the entity for the next assembly pass, then
 zeroed by the dynamics assembler after they have been consumed. Call these from
 inside ``SceneBase::updateScene`` (or before the first ``step()``) to apply
 persistent loads:
 
 .. code-block:: cpp
 
-   // Apply an inertial-frame force and torque to entity e
-   engine.applyForce(e,
-       Vector3r(0, 0, 100),    // force in N (inertial frame)
-       Vector3r::Zero()        // torque in Nm (inertial frame)
-   );
+   // Force in N at the center of mass of entity e, given in the inertial basis (I_force) or the body basis (B_force)
+   engine.applyForce(e, Vector3r(0, 0, 100), physics::Basis::Inertial);
+   engine.applyForce(e, Vector3r(100, 0, 0), physics::Basis::Body);
 
-   // Apply a pure torque defined in inertial frame
-   engine.applyInertialTorque(e, Vector3r(0, 0, 5));
+   // Force I_force at the body-fixed point P, B_r_CP relative to the center of mass (body basis);
+   // adds the moment I_r_CP x I_force
+   engine.applyForceAt(e, Vector3r(0, 0, 100), Vector3r(0.1, 0, 0));
+
+   // Moment in Nm, given in the body basis (B_moment) or in the inertial basis (I_moment)
+   engine.applyMoment(e, Vector3r(0, 0, 5), physics::Basis::Body);
+   engine.applyMoment(e, Vector3r(0, 0, 5), physics::Basis::Inertial);
 
 .. note::
-   ``applyForce`` and ``applyInertialTorque`` **accumulate**; calling them
+   ``applyForce``, ``applyForceAt`` and ``applyMoment`` **accumulate**; calling them
    multiple times per step adds up. Forces are cleared automatically after
    each ``step()`` call by the integrator.
 
@@ -83,14 +86,16 @@ Reading state
 
 .. code-block:: cpp
 
-   VectorXr q = engine.getPosition(e);        // generalised position (7 for RB)
-      MatrixXXr M = engine.getMass(e);            // 6×6 or 3×3 mass matrix
-      Vector3r  I = engine.getInertiaDiag(e);     // Body Basis inertia diagonal
-      real_t   Ek = engine.getKineticEnergy(e);   // translational + rotational KE
+   Pose pose = engine.getPose(e);                                    // position I_r_OC, orientation q_IB / A_IB
+   BodyState state = engine.getBodyState(e);                         // pose + velocities
+   Vector3r I_v_C = engine.getLinearVelocity(e, Basis::Inertial);    // center-of-mass velocity
+   Vector3r B_omega = engine.getAngularVelocity(e, Basis::Body);     // angular velocity
+   MatrixXXr M = engine.getMass(e);           // 6×6 or 3×3 mass matrix
+   Vector3r  I = engine.getInertiaDiag(e);    // inertia diagonal, body basis
+   real_t   Ek = engine.getKineticEnergy(e);  // translational + rotational KE
 
-   For rigid bodies the generalised position vector is
-``[px, py, pz, qx, qy, qz, qw]`` because it is returned from
-:cpp:type:`Quaternion4r <cardillo::Quaternion4r>`.
+The velocity getters take the basis in which the result is wanted (``Basis::Inertial`` or
+``Basis::Body``). Point masses have the identity orientation and no angular velocity.
 
 Setting state
 -------------
@@ -103,11 +108,8 @@ next ``step()``:
 
    engine.setPosition(e, Vector3r(1, 0, 2));
    engine.setOrientation(e, Quaternion4r::Identity());
-   engine.setLinearVelocity(e, Vector3r(0, 0, -1));
-   engine.setAngularVelocity(e, Vector3r(0, 1, 0));
-
-   // Set both linear and angular velocity by applying an impulse (force over one time step)
-   engine.setVelocityByForce(e, Vector3r(0, 0, -1), Vector3r(0, 1, 0));
+   engine.setLinearVelocity(e, Vector3r(0, 0, -1));   // inertial basis
+   engine.setAngularVelocity(e, Vector3r(0, 1, 0));   // body basis
 
 .. warning::
    Teleporting a body that is connected to other bodies by hard constraints

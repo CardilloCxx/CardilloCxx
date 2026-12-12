@@ -28,15 +28,15 @@ struct RowBlock {
     int dim{0};     // rows in this block: 1..6 (Spring/Damper), 1 (frictionless), 3 (frictional)
     int offset{0};  // row offset in the packed [springs | dampers | frictionless | frictional] layout
 
-    int bodyIndexA{-1}, bodyIndexB{-1};  // -1 if static/absent
-    int aOff{0}, aDof{0};
-    int bOff{0}, bDof{0};
+    int bodyIndex1{-1}, bodyIndex2{-1};  // -1 if static/absent
+    int off1{0}, dof1{0};
+    int off2{0}, dof2{0};
 
-    MatrixXXr Ja;  // dim x aDof (empty if aDof==0)
-    MatrixXXr Jb;  // dim x bDof (empty if bDof==0)
+    MatrixXXr J1;  // dim x dof1 (empty if dof1==0)
+    MatrixXXr J2;  // dim x dof2 (empty if dof2==0)
     std::vector<BodyJacobianContribution> bodyContributions;  // contact-only weighted body rows
 
-    // dim x dim mass-only Delassus block: Ja*MinvA*Ja^T + Jb*MinvB*Jb^T. MinvA/MinvB are normally
+    // dim x dim mass-only Delassus block: J1*Minv1*J1^T + J2*Minv2*J2^T. Minv1/Minv2 are normally
     // diag(MinvDiag) -- except for a body with an active implicit-gyroscopic override
     // (CondensedTopology::gyroMinvBlocks), where it's that body's (generally non-symmetric) full
     // block instead, making Gii itself generally non-symmetric too.

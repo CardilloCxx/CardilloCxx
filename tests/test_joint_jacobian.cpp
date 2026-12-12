@@ -11,11 +11,10 @@
 
 #include <cardillo/physics/api/physics_engine.hpp>
 #include <cardillo/physics/constraints/constraints.hpp>
-#include <cardillo/rigid_body/rigid_body.hpp>
+#include <cardillo/physics/body_kinematics.hpp>
 
 using namespace cardillo;
 using namespace cardillo::physics;
-using cardillo::RigidBody::RigidState;
 
 namespace {
 
@@ -40,20 +39,19 @@ Vector3r randomVector(std::mt19937& rng, real_t scale = 1) {
     return scale * Vector3r(n(rng), n(rng), n(rng));
 }
 
-struct Pose {
+struct TestPose {
     Vector3r r;
     Quaternion4r q;
 };
 
-void setPose(entt::registry& reg, entt::entity e, const Pose& p) {
+void setPose(entt::registry& reg, entt::entity e, const TestPose& p) {
     reg.get<C_Position3>(e).value = p.r;
     reg.get<C_Orientation>(e).setValue(p.q);
-    RigidBody::updateState(reg, e);
 }
 
-// Drift of a pose with inertial linear velocity v and body-fixed angular velocity w over time s.
-Pose drift(const Pose& p, const Vector3r& v, const Vector3r& w, real_t s) {
-    Pose out;
+// Drift of a pose with linear velocity v (inertial basis) and angular velocity w (body basis) over time s.
+TestPose drift(const TestPose& p, const Vector3r& v, const Vector3r& w, real_t s) {
+    TestPose out;
     out.r = p.r + s * v;
     const real_t a = w.norm() * s;
     const Quaternion4r dq = (a != 0) ? Quaternion4r(Eigen::AngleAxis<real_t>(a, w.normalized())) : Quaternion4r::Identity();
@@ -62,7 +60,7 @@ Pose drift(const Pose& p, const Vector3r& v, const Vector3r& w, real_t s) {
 }
 
 // Returns the largest error |FD(g) - W^T u| over all six rows, relative to max(1, |W^T u|).
-real_t jacobianError(entt::registry& reg, physics::ConstraintPattern& c, entt::entity a, entt::entity b, const Pose& pa, const Pose& pb, std::mt19937& rng) {
+real_t jacobianError(entt::registry& reg, physics::ConstraintPattern& c, entt::entity a, entt::entity b, const TestPose& pa, const TestPose& pb, std::mt19937& rng) {
     const Vector3r va = randomVector(rng), wa = randomVector(rng), vb = randomVector(rng), wb = randomVector(rng);
     const real_t eps = 1e-6;
 
@@ -79,7 +77,7 @@ real_t jacobianError(entt::registry& reg, physics::ConstraintPattern& c, entt::e
     Vector6r ua, ub;
     ua << va, wa;
     ub << vb, wb;
-    const VectorXr Wu = res.WgA.transpose() * ua + res.WgB.transpose() * ub;
+    const VectorXr Wu = res.Wg1.transpose() * ua + res.Wg2.transpose() * ub;
     const VectorXr fd = (gp - gm) / (2 * eps);
     return (fd - Wu).cwiseAbs().maxCoeff() / std::max((real_t)1, Wu.cwiseAbs().maxCoeff());
 }
@@ -95,12 +93,12 @@ int main() {
         auto& reg = engine.ecs();
 
         // Two rigid bodies with arbitrary, non-aligned reference orientations.
-        const Pose a0{randomVector(rng), randomQuaternion(rng)};
-        const Pose b0{a0.r + randomVector(rng, 0.5), randomQuaternion(rng)};
+        const TestPose a0{randomVector(rng), randomQuaternion(rng)};
+        const TestPose b0{a0.r + randomVector(rng, 0.5), randomQuaternion(rng)};
         RigidProps props;
         props.mass = 1.0;
-        const auto A = engine.addRigidBody(CubeShape(Vector3r(0.1, 0.2, 0.3)), RigidState{a0.r, a0.q}, props);
-        const auto B = engine.addRigidBody(CubeShape(Vector3r(0.3, 0.1, 0.2)), RigidState{b0.r, b0.q}, props);
+        const auto A = engine.addRigidBody(CubeShape(Vector3r(0.1, 0.2, 0.3)), BodyState{Pose(a0.r, a0.q)}, props);
+        const auto B = engine.addRigidBody(CubeShape(Vector3r(0.3, 0.1, 0.2)), BodyState{Pose(b0.r, b0.q)}, props);
         setPose(reg, A, a0);
         setPose(reg, B, b0);
 
@@ -115,21 +113,21 @@ int main() {
         check(g0.cwiseAbs().maxCoeff() < 1e-12, "position error vanishes in the reference configuration (trial " + std::to_string(trial) + ")");
 
         // 2) Jacobian consistency at a nearby configuration (small relative motion).
-        const Pose a1 = drift(a0, randomVector(rng, 0.01), randomVector(rng, 0.01), 1.0);
-        const Pose b1 = drift(b0, randomVector(rng, 0.01), randomVector(rng, 0.01), 1.0);
+        const TestPose a1 = drift(a0, randomVector(rng, 0.01), randomVector(rng, 0.01), 1.0);
+        const TestPose b1 = drift(b0, randomVector(rng, 0.01), randomVector(rng, 0.01), 1.0);
         const real_t errNear = jacobianError(reg, c, A, B, a1, b1, rng);
         check(errNear < 1e-6, "W consistent with d/dt g near reference (trial " + std::to_string(trial) + ", err " + std::to_string(errNear) + ")");
 
         // 3) Jacobian consistency far from the reference configuration (large relative rotation).
-        const Pose a2 = drift(a0, randomVector(rng, 0.3), randomVector(rng, 1.0), 1.0);
-        const Pose b2 = drift(b0, randomVector(rng, 0.3), randomVector(rng, 1.0), 1.0);
+        const TestPose a2 = drift(a0, randomVector(rng, 0.3), randomVector(rng, 1.0), 1.0);
+        const TestPose b2 = drift(b0, randomVector(rng, 0.3), randomVector(rng, 1.0), 1.0);
         const real_t errFar = jacobianError(reg, c, A, B, a2, b2, rng);
         check(errFar < 1e-6, "W consistent with d/dt g far from reference (trial " + std::to_string(trial) + ", err " + std::to_string(errFar) + ")");
 
         // 4) Hinge: rotating B about the joint axis by a large angle leaves the two locked
         //    rotational rows (y, z) exactly zero.
-        const Vector3r axisB = b0.q.conjugate() * axis;  // joint axis in B's body frame
-        const Pose b3{jointPos + Eigen::AngleAxis<real_t>(2.5, axis) * (b0.r - jointPos), (b0.q * Quaternion4r(Eigen::AngleAxis<real_t>(2.5, axisB))).normalized()};
+        const Vector3r axisB = b0.q.conjugate() * axis;  // joint axis in B's body basis
+        const TestPose b3{jointPos + Eigen::AngleAxis<real_t>(2.5, axis) * (b0.r - jointPos), (b0.q * Quaternion4r(Eigen::AngleAxis<real_t>(2.5, axisB))).normalized()};
         setPose(reg, A, a0);
         setPose(reg, B, b3);
         const VectorXr g3 = c.getConstraint().positionError;
@@ -140,13 +138,13 @@ int main() {
         // 5) Hinge: the force directions of the two locked rotational rows stay orthonormal for
         //    every hinge angle (no rank loss of the joint).
         for (real_t angle : {0.5, 1.5707963267948966, 2.5, 3.141592653589793}) {
-            const Pose b4{jointPos + Eigen::AngleAxis<real_t>(angle, axis) * (b0.r - jointPos), (b0.q * Quaternion4r(Eigen::AngleAxis<real_t>(angle, axisB))).normalized()};
+            const TestPose b4{jointPos + Eigen::AngleAxis<real_t>(angle, axis) * (b0.r - jointPos), (b0.q * Quaternion4r(Eigen::AngleAxis<real_t>(angle, axisB))).normalized()};
             setPose(reg, B, b4);
             const physics::ConstraintResult r4 = c.getConstraint();
-            // inertial directions of rows y and z from body A's (static-free) block: n = A_IK1 * W_A,rot
-            const Matrix33r RA = RigidBody::getState(reg, A).rotation();
-            const Vector3r ny = RA * r4.WgA.block<3, 1>(3, 4);
-            const Vector3r nz = RA * r4.WgA.block<3, 1>(3, 5);
+            // inertial directions of rows y and z from the block of body 1 (A): n = A_IB1 * W1,rot
+            const Matrix33r A_IB1 = readPose(reg, A).transformationMatrix();
+            const Vector3r ny = A_IB1 * r4.Wg1.block<3, 1>(3, 4);
+            const Vector3r nz = A_IB1 * r4.Wg1.block<3, 1>(3, 5);
             check(std::abs(ny.norm() - 1) < 1e-12 && std::abs(nz.norm() - 1) < 1e-12 && std::abs(ny.dot(nz)) < 1e-12,
                   "locked hinge rows keep orthonormal directions at angle " + std::to_string(angle) + " (trial " + std::to_string(trial) + ")");
         }

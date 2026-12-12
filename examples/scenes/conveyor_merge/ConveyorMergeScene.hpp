@@ -36,7 +36,7 @@ class ConveyorMergeScene : public SceneBase {
 
         // Merge belt: x in [-10, 2], y in [-0.65, 0.65], surface at z = 0, moving along -x.
         const auto merge = engine.addStaticBody(physics::CubeShape(Vector3r(6.0, mergeHalfWidth, beltHalfThickness)),
-                                                physics::RigidState(Vector3r(-4.0, 0.0, -beltHalfThickness)));
+                                                physics::BodyState(physics::Pose(Vector3r(-4.0, 0.0, -beltHalfThickness))));
         engine.setSurfaceVelocity(merge, Vector3r(-vMerge, 0, 0));
 
         // Parcel: long side (x) along the direction of motion, i.e. short side leading.
@@ -54,14 +54,10 @@ class ConveyorMergeScene : public SceneBase {
                                                        2 * beltHalfThickness);
         physics::MeshShape infeedShape(infeedMesh);
         infeedShape.convex = true;
-        const auto infeed = engine.addRigidBody(infeedShape, physics::RigidState(Vector3r::Zero()), physics::RigidProps{});  // no mass: static
+        const auto infeed = engine.addRigidBody(infeedShape, physics::BodyState(physics::Pose(Vector3r::Zero())), physics::RigidProps{});  // no mass: static
         engine.setSurfaceVelocity(infeed, vInfeed * d);
 
-        physics::RigidState state;
-        state.position = parcelStart;
-        state.setOrientation(Quaternion4r(Eigen::AngleAxis<real_t>(yaw, Vector3r::UnitZ())));
-        state.linearVelocity = vInfeed * d;
-        state.angularVelocity = Vector3r::Zero();
+        const physics::BodyState state(physics::Pose(parcelStart, Quaternion4r(Eigen::AngleAxis<real_t>(yaw, Vector3r::UnitZ()))), vInfeed * d);
         m_parcel = engine.addRigidBody(physics::CubeShape(half), state, physics::RigidProps(mass));
         engine.track(m_parcel, "parcel");
 
@@ -72,7 +68,7 @@ class ConveyorMergeScene : public SceneBase {
     entt::entity parcel() const { return m_parcel; }
 
    private:
-    // Writes the infeed as a parallelogram prism (OBJ, world coordinates) and returns its path. The
+    // Writes the infeed as a parallelogram prism (OBJ, inertial basis) and returns its path. The
     // centerline runs through `through` along the upstream direction `a` (unit, in the xy-plane);
     // the downstream end is cut along the line y = yEdge, the upstream end perpendicular to a at
     // the distance `length` from the edge (measured along the centerline).

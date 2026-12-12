@@ -15,7 +15,6 @@
 
 #include <cardillo/physics/api/physics_engine.hpp>
 #include <cardillo/physics/assembly/dynamics_assembler.hpp>
-#include <cardillo/rigid_body/rigid_body.hpp>
 
 using namespace cardillo;
 using namespace cardillo::physics;
@@ -74,7 +73,7 @@ Run simulateImpl(config::SolverType solver, real_t theta, real_t stiffness) {
     cfg.sim_gravity = spring ? Vector3r::Zero() : Vector3r(0, 0, -9.81);
 
     PhysicsEngine engine(cfg);
-    const auto anchor = engine.addStaticBody(SphereShape(0.01), RigidState{});
+    const auto anchor = engine.addStaticBody(SphereShape(0.01), BodyState{});
     const auto mass = engine.addPointMass(1.0, Vector3r(spring ? 1.1 : 1.0, 0, 0), Vector3r::Zero(), 0.01);
     const size_t idx = engine.addLinearDistanceConstraint(anchor, mass, Vector3r::Zero(), Vector3r::Zero(), stiffness, 0.0, 1.0);
     auto& reg = engine.ecs();
@@ -92,7 +91,6 @@ Run simulateImpl(config::SolverType solver, real_t theta, real_t stiffness) {
     Run r;
     while (!engine.isFinished()) {
         engine.step();
-        RigidBody::updateState(reg, mass);  // constraints read the cached pose
         r.maxViolation = std::max(r.maxViolation, std::abs(constraint.getConstraint().positionError[0]));
         if (const auto& residual = engine.lastStepResidual()) r.rowResidual = std::max(r.rowResidual, residual->bilateral);
     }

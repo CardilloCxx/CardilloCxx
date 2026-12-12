@@ -147,7 +147,7 @@ inline entt::entity outermostNode(physics::PhysicsEngine& engine, entt::entity r
     entt::entity best = root;
     real_t bestDistance = -std::numeric_limits<real_t>::infinity();
     for (const entt::entity e : beamNodes(engine, root)) {
-        const real_t distance = engine.getPosition(e).head<3>().dot(d);
+        const real_t distance = engine.getPose(e).position().dot(d);
         if (distance > bestDistance) {
             bestDistance = distance;
             best = e;

@@ -24,7 +24,7 @@ public:
         // base link
         m_base = engine.addStaticBody(
             MeshShape(std::string(CARDILLO_SOURCE_DIR) + "/res/meshes/double_pendulum/base_link.stl", scale),
-            RigidState{}
+            BodyState{}
         );
 
         // first rigid body
@@ -35,10 +35,8 @@ public:
             // used. The passed values are passsed are offset from the model 
             // origin, when passing zeroes the model appears exactly where it 
             // is in the model, yet the COM may not be zero. 
-            RigidState{
-                Vector3r{0.007, 0.0, 0.035}, // initial position
-                Quaternion4r{AngleAxis3r(-M_PI / 2, Vector3r::UnitX())}, // initial orientation
-            },
+            BodyState{Pose(Vector3r{0.007, 0.0, 0.035},                            // initial position
+                           Quaternion4r{AngleAxis3r(-M_PI / 2, Vector3r::UnitX())})},  // initial orientation
             RigidProps::withDensity(density)
         );
 
@@ -49,8 +47,8 @@ public:
         engine.addHingeConstraint(m_base, 
             m_rb1, 
             physics::JointFrame::fromAxis(
-                Vector3r(0.02, 0.0002, 0.0349), // World position of the joint
-                Vector3r::UnitX() // World axis of the joint
+                Vector3r(0.02, 0.0002, 0.0349), // Position of the joint (inertial basis)
+                Vector3r::UnitX() // Axis of the joint (inertial basis)
             ),
             (real_t)0.0, // optional: axis spring stiffness
             (real_t)0.0  // optional: axis damper damping
@@ -59,10 +57,8 @@ public:
         // second rigid body
         m_rb2 = engine.addRigidBody(
             MeshShape(std::string(CARDILLO_SOURCE_DIR) + "/res/meshes/double_pendulum/link2.stl", scale),
-            RigidState{
-                Vector3r{0.007, 0.1, 0.04 - 0.004}, // initial position
-                Quaternion4r{Eigen::AngleAxis<real_t>(-M_PI / 2, Vector3r::UnitX())}, // initial orientation
-            },
+            BodyState{Pose(Vector3r{0.007, 0.1, 0.04 - 0.004},                                 // initial position
+                           Quaternion4r{Eigen::AngleAxis<real_t>(-M_PI / 2, Vector3r::UnitX())})},  // initial orientation
             RigidProps::withDensity(density)
         );
 
@@ -73,8 +69,8 @@ public:
         engine.addHingeConstraint(m_rb1, 
             m_rb2, 
             physics::JointFrame::fromAxis(
-                Vector3r(0.0058, 0.0991, 0.0344), // World position of the joint
-                Vector3r::UnitX() // World axis of the joint
+                Vector3r(0.0058, 0.0991, 0.0344), // Position of the joint (inertial basis)
+                Vector3r::UnitX() // Axis of the joint (inertial basis)
             ),
             (real_t)0.0, // optional: axis spring stiffness
             (real_t)0.0  // optional: axis damper damping

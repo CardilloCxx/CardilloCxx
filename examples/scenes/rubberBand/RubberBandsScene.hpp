@@ -21,7 +21,7 @@ public:
 
         engine.setGravity(Vector3r(0, 0, -9.81));
         engine.addStaticBody(physics::CubeShape(Vector3r(15.0, 15.0, 0.1)),
-                             physics::RigidState(Vector3r(0, 0, -0.1)));
+                             physics::BodyState(physics::Pose(Vector3r(0, 0, -0.1))));
 
         const size_t numBands   = 12;
         const size_t segments   = 80;                // beam segments per band (~3 mm each)
@@ -57,7 +57,7 @@ public:
             const Quaternion4r q(Eigen::AngleAxis<real_t>(tilt, tiltAxis));
             const Vector3r pos(uJitter(rng), uJitter(rng), firstHeight + (real_t)i * layerSpacing);
 
-            physics::RigidState state(pos, Vector3r::Zero(), q);
+            physics::BodyState state(physics::Pose(pos, q), Vector3r::Zero());
 
             engine.createBeam(ring, section, springs, state, props, segments, physics::BeamColliderMode::InterSegmentHull);
         }

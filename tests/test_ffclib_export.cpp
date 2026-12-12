@@ -90,28 +90,28 @@ std::filesystem::path tempDir(const std::string& name) {
 using Scene = std::function<void(physics::PhysicsEngine&)>;
 
 void ballScene(physics::PhysicsEngine& e) {
-    e.addStaticBody(physics::PlaneShape(Vector3r(0, 0, 1), Vector3r(0, 1, 0), 5, 5), physics::RigidState{});
-    e.addRigidBody(physics::SphereShape(0.5), physics::RigidState(Vector3r(0, 0, 0.5 - 1e-6), Vector3r(1, 0, 0)), physics::RigidProps(1));
+    e.addStaticBody(physics::PlaneShape(Vector3r(0, 0, 1), Vector3r(0, 1, 0), 5, 5), physics::BodyState{});
+    e.addRigidBody(physics::SphereShape(0.5), physics::BodyState(physics::Pose(Vector3r(0, 0, 0.5 - 1e-6)), Vector3r(1, 0, 0)), physics::RigidProps(1));
 }
 
 // Box stack: patch contacts (several points per face, redundant), the top box with restitution, captured
 // at its impact in step 0. Also run with friction disabled (frictionless contacts: one row each).
 void boxScene(physics::PhysicsEngine& e) {
-    e.addStaticBody(physics::PlaneShape(Vector3r(0, 0, 1), Vector3r(0, 1, 0), 5, 5), physics::RigidState{});
+    e.addStaticBody(physics::PlaneShape(Vector3r(0, 0, 1), Vector3r(0, 1, 0), 5, 5), physics::BodyState{});
     const real_t a = 0.1;
-    e.addRigidBody(physics::CubeShape(Vector3r(a, a, a)), physics::RigidState(Vector3r(0, 0, a - 1e-5), Vector3r(0.2, 0, 0)), physics::RigidProps(2));
+    e.addRigidBody(physics::CubeShape(Vector3r(a, a, a)), physics::BodyState(physics::Pose(Vector3r(0, 0, a - 1e-5)), Vector3r(0.2, 0, 0)), physics::RigidProps(2));
     const auto top =
-        e.addRigidBody(physics::CubeShape(Vector3r(0.6 * a, 0.6 * a, 0.6 * a)), physics::RigidState(Vector3r(0.01, 0.02, 2 * a + 0.6 * a - 2e-5), Vector3r(0, 0, -0.05)), physics::RigidProps(0.5));
+        e.addRigidBody(physics::CubeShape(Vector3r(0.6 * a, 0.6 * a, 0.6 * a)), physics::BodyState(physics::Pose(Vector3r(0.01, 0.02, 2 * a + 0.6 * a - 2e-5)), Vector3r(0, 0, -0.05)), physics::RigidProps(0.5));
     e.ecs().emplace_or_replace<C_Restitution>(top, C_Restitution{0.3, 0});
 }
 
 // Two spheres on the ground: a perfect distance constraint to a static anchor and a compliant
 // spring-damper between them (spring and damper rows).
 void jointScene(physics::PhysicsEngine& e) {
-    e.addStaticBody(physics::PlaneShape(Vector3r(0, 0, 1), Vector3r(0, 1, 0), 5, 5), physics::RigidState{});
-    const auto anchor = e.addStaticBody(physics::SphereShape(0.01), physics::RigidState(Vector3r(-0.5, 0, 0.5)));
-    const auto s1 = e.addRigidBody(physics::SphereShape(0.1), physics::RigidState(Vector3r(0, 0, 0.1 - 1e-6), Vector3r(0.3, 0.1, 0)), physics::RigidProps(1));
-    const auto s2 = e.addRigidBody(physics::SphereShape(0.1), physics::RigidState(Vector3r(0.3, 0, 0.1 - 1e-6), Vector3r(-0.2, 0, 0)), physics::RigidProps(1.5));
+    e.addStaticBody(physics::PlaneShape(Vector3r(0, 0, 1), Vector3r(0, 1, 0), 5, 5), physics::BodyState{});
+    const auto anchor = e.addStaticBody(physics::SphereShape(0.01), physics::BodyState(physics::Pose(Vector3r(-0.5, 0, 0.5))));
+    const auto s1 = e.addRigidBody(physics::SphereShape(0.1), physics::BodyState(physics::Pose(Vector3r(0, 0, 0.1 - 1e-6)), Vector3r(0.3, 0.1, 0)), physics::RigidProps(1));
+    const auto s2 = e.addRigidBody(physics::SphereShape(0.1), physics::BodyState(physics::Pose(Vector3r(0.3, 0, 0.1 - 1e-6)), Vector3r(-0.2, 0, 0)), physics::RigidProps(1.5));
     e.addLinearDistanceConstraint(anchor, s1);                                                  // perfect
     e.addLinearDistanceConstraint(s1, s2, Vector3r::Zero(), Vector3r::Zero(), 2e3, 5.0, 0.28);  // compliant spring and damper
 }

@@ -44,11 +44,11 @@ class NetFrame {
             const real_t halfSpan = (alongY ? anchorY : anchorX) + 2 * profile;
             const Vector3r halfExtents = alongY ? Vector3r(profile / 2, halfSpan, profile / 2) : Vector3r(halfSpan, profile / 2, profile / 2);
             m_positions[i] = d * (anchorLine + profile / 2) - Vector3r::UnitZ() * (profile / 2);
-            m_bodies[i] = engine.addRigidBody(physics::CubeShape(halfExtents), physics::RigidState(m_positions[i]), physics::RigidProps(0, -1, true, false));
+            m_bodies[i] = engine.addRigidBody(physics::CubeShape(halfExtents), physics::BodyState(physics::Pose(m_positions[i])), physics::RigidProps(0, -1, true, false));
         }
     }
 
-    // Elastic string from the point rLocal (body coordinates) of `body` to `anchor` on the frame side
+    // Elastic string from the point rLocal (body basis) of `body` to `anchor` on the frame side
     // facing the outward direction `d`; rest length = initial length.
     void addString(physics::PhysicsEngine& engine, entt::entity body, const Vector3r& d, const Vector3r& anchor, real_t stiffness, real_t damping, const Vector3r& rLocal = Vector3r::Zero()) const {
         const size_t i = (size_t)(std::find(m_sides.begin(), m_sides.end(), d) - m_sides.begin());
@@ -91,14 +91,11 @@ class ShackleModel {
     // stringLength - radius() to the frame anchor p + stringLength d; returns the shackle.
     entt::entity add(physics::PhysicsEngine& engine, const NetFrame& frame, const Vector3r& p, const Vector3r& t, const Vector3r& d, real_t stringLength, real_t stiffness, real_t damping) const {
         if (stringLength <= m_radius) throw std::runtime_error("ShackleModel: scene.string_length must exceed the shackle radius");
-        const entt::entity shackle =
-            engine.addRigidBody(physics::MeshShape(m_mesh), physics::RigidState(p, Quaternion4r::FromTwoVectors(Vector3r::UnitZ(), t)), physics::RigidProps::withDensity(steelDensity));
-        // Attachment: the outermost point of the torus centreline, in the body frame (principal axes).
-        const VectorXr state = engine.getPosition(shackle);
-        Quaternion4r q;
-        q.coeffs() = state.tail<4>();
-        const Vector3r rLocal = q.toRotationMatrix().transpose() * (p + m_radius * d - state.head<3>());
-        frame.addString(engine, shackle, d, p + stringLength * d, stiffness, damping, rLocal);
+        const entt::entity shackle = engine.addRigidBody(physics::MeshShape(m_mesh), physics::BodyState(physics::Pose(p, Quaternion4r::FromTwoVectors(Vector3r::UnitZ(), t))),
+                                                         physics::RigidProps::withDensity(steelDensity));
+        // Attachment: the outermost point of the torus centreline, in the body basis (principal axes).
+        const Vector3r B_r_CP = engine.getPose(shackle).inertialPointToBody(p + m_radius * d);
+        frame.addString(engine, shackle, d, p + stringLength * d, stiffness, damping, B_r_CP);
         return shackle;
     }
 
@@ -216,7 +213,7 @@ inline entt::entity addRockfallBlock(physics::PhysicsEngine& engine, real_t netT
     const Vector3r blockPosition = Vector3r::UnitZ() * (netTop + startGap + blockRadius);
     physics::RigidProps blockProps;
     blockProps.mass = blockMass;
-    const entt::entity block = engine.addRigidBody(physics::MeshShape(rockMeshes[blockMesh], blockScale), physics::RigidState(blockPosition, v0, Quaternion4r::Identity()), blockProps);
+    const entt::entity block = engine.addRigidBody(physics::MeshShape(rockMeshes[blockMesh], blockScale), physics::BodyState(physics::Pose(blockPosition, Quaternion4r::Identity()), v0), blockProps);
     engine.track(block, "block");
 
     // Optional debris: smaller non-convex rocks of random size (bounding diameter) and orientation in
@@ -241,7 +238,7 @@ inline entt::entity addRockfallBlock(physics::PhysicsEngine& engine, real_t netT
         const real_t scale = size / (2 * rockMoments[mesh].boundingRadius(Vector3r::Ones()));
         const Quaternion4r q = Quaternion4r(normal(rng), normal(rng), normal(rng), normal(rng)).normalized();
         const entt::entity rock =
-            engine.addRigidBody(physics::MeshShape(rockMeshes[mesh], Vector3r::Constant(scale)), physics::RigidState(position, v0, q), physics::RigidProps::withDensity(extraDensity));
+            engine.addRigidBody(physics::MeshShape(rockMeshes[mesh], Vector3r::Constant(scale)), physics::BodyState(physics::Pose(position, q), v0), physics::RigidProps::withDensity(extraDensity));
         extraMass += engine.getMass(rock)(0, 0);
     }
 

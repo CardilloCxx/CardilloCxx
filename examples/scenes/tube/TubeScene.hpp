@@ -34,14 +34,14 @@ class TubeScene : public SceneBase {
             const Quaternion4r orientation(Eigen::AngleAxis<real_t>(theta, Vector3r::UnitX()));
             const Vector3r halfExtents(halfLength, halfRadial, halfTangential);
 
-            engine.addStaticBody(physics::CubeShape{halfExtents}, physics::RigidState(center, orientation));
+            engine.addStaticBody(physics::CubeShape{halfExtents}, physics::BodyState(physics::Pose(center, orientation)));
         }
 
         const real_t sphereRadius = (real_t)0.01;
         const Vector3r sphereStart(-(halfLength - sphereRadius), innerRadius - sphereRadius * 1.5, (real_t)0.0);
         const Vector3r sphereVelocity((real_t)2.5, (real_t)0.8, (real_t)2.55);
 
-        entt::entity sphere = engine.addRigidBody(physics::SphereShape(sphereRadius), physics::RigidState(sphereStart, sphereVelocity), physics::RigidProps::withDensity((real_t)1000.0));
+        entt::entity sphere = engine.addRigidBody(physics::SphereShape(sphereRadius), physics::BodyState(physics::Pose(sphereStart), sphereVelocity), physics::RigidProps::withDensity((real_t)1000.0));
 
         engine.track(sphere, "tube_sphere");
     }

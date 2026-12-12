@@ -1,7 +1,5 @@
 #include "beam_factory.hpp"
 
-#include "../../rigid_body/rigid_body.hpp"
-#include "../../rigid_body/transformations.hpp"
 #include "../assets/body_factory.hpp"
 #include "../constraints/constraint_factory.hpp"
 #include "../constraints/constraints.hpp"
@@ -179,8 +177,8 @@ Matrix33r makeStableFrameFromSample(const BeamSample& s, const Matrix33r* prevFr
 }
 
 std::pair<entt::entity, entt::entity> buildBeamFromSamples(World& sys, const std::vector<BeamSample>& samples, bool loop, const BeamCrossSection& section,
-                                                            const BeamSpringParams& springs, const RigidState& stateDefaults, const RigidProps& propsDefaults,
-                                                            const Vector3r& splineCOMWorld, collision::CollisionCoal* collision_mgr,
+                                                            const BeamSpringParams& springs, const BodyState& stateDefaults, const RigidProps& propsDefaults,
+                                                            const Vector3r& splineCOMInertial, collision::CollisionCoal* collision_mgr,
                                                             BeamColliderMode colliderMode) {
 
     if (samples.empty()) return {entt::null, entt::null};
@@ -193,8 +191,6 @@ std::pair<entt::entity, entt::entity> buildBeamFromSamples(World& sys, const std
     entt::entity prev = entt::null;
     entt::entity end = entt::null;
 
-    const auto inertial = RigidBody::RigidState::inertial();
-
     bool hasPrevFrame = false;
     Matrix33r prevFrame = Matrix33r::Identity();
     real_t prevSplineAlpha = (real_t)0;
@@ -205,9 +201,10 @@ std::pair<entt::entity, entt::entity> buildBeamFromSamples(World& sys, const std
         const real_t segLen = s.segLen;
         const auto currentSection = section.evaluate(s.splineAlpha);
 
-        Matrix33r Rshape = Matrix33r::Identity();
+        // Capsules have their axis along their own z-axis; A_BS maps it onto the segment's x-axis.
+        Matrix33r A_BS = Matrix33r::Identity();
         if (currentSection.type == BeamCrossSectionType::Round && colliderMode == BeamColliderMode::RigidBodyPrimitive) {
-            Rshape = Quaternion4r::FromTwoVectors(Vector3r::UnitZ(), Vector3r::UnitX()).toRotationMatrix();
+            A_BS = Quaternion4r::FromTwoVectors(Vector3r::UnitZ(), Vector3r::UnitX()).toRotationMatrix();
         }
 
         RigidShape shape;
@@ -216,7 +213,7 @@ std::pair<entt::entity, entt::entity> buildBeamFromSamples(World& sys, const std
                 shape = CubeShape(Vector3r(segLen * (real_t)0.5, currentSection.width * (real_t)0.5, currentSection.height * (real_t)0.5));
             } else if (currentSection.type == BeamCrossSectionType::Round) {
                 const real_t r = currentSection.radius;
-                shape = CapsuleShape(r, segLen * (real_t)0.5, Rshape);
+                shape = CapsuleShape(r, segLen * (real_t)0.5, A_BS);
             } else 
                 throw(std::runtime_error("BeamFactory: BeamCrossSectionType Triangle or Polygon under RigidBodyPrimitive mode isn't meaningful"));
         } else 
@@ -239,20 +236,22 @@ std::pair<entt::entity, entt::entity> buildBeamFromSamples(World& sys, const std
         }
         segProps.mass = (massPerSegment > (real_t)0) ? std::optional<real_t>(massPerSegment) : std::nullopt;
 
-        const Matrix33r Rlocal = makeStableFrameFromSample(s, hasPrevFrame ? &prevFrame : nullptr);
-        prevFrame = Rlocal;
+        // Segment basis B relative to the reference basis R: A_RB (columns: tangent, normal, binormal).
+        const Matrix33r A_RB = makeStableFrameFromSample(s, hasPrevFrame ? &prevFrame : nullptr);
+        prevFrame = A_RB;
         hasPrevFrame = true;
 
-        Quaternion4r qlocal(Rlocal);
-        qlocal.normalize();
+        Quaternion4r q_RB(A_RB);
+        q_RB.normalize();
 
-        RigidBody::RigidState segLocal;
-        segLocal.position = s.position - splineCOMWorld;
-        segLocal.setOrientation(qlocal);
-
-        RigidState segState = transform::rigidState(segLocal, stateDefaults, inertial);
-        segState.position += splineCOMWorld;
-        const entt::entity cur = BodyFactory::addRigidBody(sys, shape, segState, segProps);
+        // Segment pose relative to the reference pose `stateDefaults` (origin at the spline's center of
+        // mass); the segment moves rigidly with the reference body.
+        const Vector3r R_r_SC = s.position - splineCOMInertial;
+        Pose segPose = stateDefaults.pose() * Pose(R_r_SC, q_RB);
+        segPose.setPosition(segPose.position() + splineCOMInertial);
+        BodyState segState(segPose, stateDefaults.pointVelocity(R_r_SC, Basis::Inertial));
+        segState.setAngularVelocity(stateDefaults.angularVelocity(Basis::Inertial), Basis::Inertial);
+        const entt::entity cur = RigidBodyFactory::create(sys, shape, segState, segProps);
 
         C_BeamElement be_cur;
         be_cur.l0 = segLen;
@@ -281,16 +280,14 @@ std::pair<entt::entity, entt::entity> buildBeamFromSamples(World& sys, const std
             ConstraintFactory::addBeamConstraint(sys, prev, cur, springs, linkSection);
             if (collision_mgr) collision_mgr->disablePair(prev, cur);
 
-            auto updateHull = [&](auto& hull) {
-                hull.endB = prev;
-                hull.endA = cur;
-                hull.polygonA = currentSection.polygon;
-                hull.radiusA = (float)currentSection.radius;
-                hull.polygonB = prevSection.polygon;
-                hull.radiusB = (float)prevSection.radius;
-            };
-            if (sys.ecs().any_of<C_Collider_BeamHull>(prev)) updateHull(sys.ecs().get<C_Collider_BeamHull>(prev));
-            if (sys.ecs().any_of<C_BeamHull>(prev)) updateHull(sys.ecs().get<C_BeamHull>(prev));
+            if (auto* hull = sys.ecs().try_get<C_BeamHull>(prev)) {
+                hull->left = prev;
+                hull->right = cur;
+                hull->polygonLeft = prevSection.polygon;
+                hull->radiusLeft = prevSection.radius;
+                hull->polygonRight = currentSection.polygon;
+                hull->radiusRight = currentSection.radius;
+            }
         }
 
         if (root == entt::null) {
@@ -309,16 +306,14 @@ std::pair<entt::entity, entt::entity> buildBeamFromSamples(World& sys, const std
         ConstraintFactory::addBeamConstraint(sys, end, root, springs, currentSection);
         if (collision_mgr) collision_mgr->disablePair(end, root);
 
-        auto updateHull = [&](auto& hull) {
-            hull.endB = end;
-            hull.endA = root;
-            hull.polygonA = firstSection.polygon;
-            hull.radiusA = (float)firstSection.radius;
-            hull.polygonB = prevSection.polygon;
-            hull.radiusB = (float)prevSection.radius;
-        };
-        if (sys.ecs().any_of<C_Collider_BeamHull>(end)) updateHull(sys.ecs().get<C_Collider_BeamHull>(end));
-        if (sys.ecs().any_of<C_BeamHull>(end)) updateHull(sys.ecs().get<C_BeamHull>(end));
+        if (auto* hull = sys.ecs().try_get<C_BeamHull>(end)) {
+            hull->left = end;
+            hull->right = root;
+            hull->polygonLeft = prevSection.polygon;
+            hull->radiusLeft = prevSection.radius;
+            hull->polygonRight = firstSection.polygon;
+            hull->radiusRight = firstSection.radius;
+        }
 
         if (sys.ecs().any_of<C_BeamElement>(end)) {
             sys.ecs().get<C_BeamElement>(end).next = root;
@@ -342,19 +337,19 @@ std::pair<entt::entity, entt::entity> buildBeamFromSamples(World& sys, const std
 }  // namespace
 
 std::pair<entt::entity, entt::entity> BeamFactory::createBeam(World& system, const misc::SplinePattern& spline, const BeamCrossSection& section, const BeamSpringParams& springs,
-                                                              const RigidState& stateDefaults, const RigidProps& propsDefaults, size_t segments, collision::CollisionCoal* collision_mgr,
+                                                              const BodyState& stateDefaults, const RigidProps& propsDefaults, size_t segments, collision::CollisionCoal* collision_mgr,
                                                             BeamColliderMode colliderMode = BeamColliderMode::RigidBodyPrimitive) {
     std::vector<BeamSample> samples;
     samples.reserve(segments);
 
     appendSplineSamples(colliderMode, spline, segments, samples);
 
-    const Vector3r splineCOMWorld = spline.centerOfMass();
-    return buildBeamFromSamples(system, samples, spline.isLoop(), section, springs, stateDefaults, propsDefaults, splineCOMWorld, collision_mgr, colliderMode);
+    const Vector3r splineCOMInertial = spline.centerOfMass();
+    return buildBeamFromSamples(system, samples, spline.isLoop(), section, springs, stateDefaults, propsDefaults, splineCOMInertial, collision_mgr, colliderMode);
 }
 
 std::pair<entt::entity, entt::entity> BeamFactory::createBeams(World& system, const std::vector<const misc::SplinePattern*>& splines, const BeamCrossSection& section, const BeamSpringParams& springs,
-                                                               const RigidState& stateDefaults, const RigidProps& propsDefaults, size_t segments, collision::CollisionCoal* collision_mgr,
+                                                               const BodyState& stateDefaults, const RigidProps& propsDefaults, size_t segments, collision::CollisionCoal* collision_mgr,
                                                             BeamColliderMode colliderMode = BeamColliderMode::RigidBodyPrimitive) {
     real_t totalLen = (real_t)0;
     for (const auto* sp : splines) {
@@ -394,8 +389,8 @@ std::pair<entt::entity, entt::entity> BeamFactory::createBeams(World& system, co
     // handled in a single pass without rigid joints between per-spline beams.
     // Preserve previous loop behavior for the single-spline case.
     const bool loop = (splines.size() == 1 && splines[0] != nullptr && splines[0]->isLoop());
-    const Vector3r splineCOMWorld = allSamples.front().position;
-    return buildBeamFromSamples(system, allSamples, loop, section, springs, stateDefaults, propsDefaults, splineCOMWorld, collision_mgr, colliderMode);
+    const Vector3r splineCOMInertial = allSamples.front().position;
+    return buildBeamFromSamples(system, allSamples, loop, section, springs, stateDefaults, propsDefaults, splineCOMInertial, collision_mgr, colliderMode);
 }
 
 }  // namespace cardillo::physics

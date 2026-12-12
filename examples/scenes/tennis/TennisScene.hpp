@@ -36,14 +36,14 @@ class TennisScene : public SceneBase {
         const Vector3r rightPos((real_t)0.0, (innerHalfY + frameBar), (real_t)0.0);
 
         const physics::RigidProps frameProps = physics::RigidProps::withDensity((real_t)650.0);
-        const entt::entity frameTop = engine.addRigidBody(physics::CubeShape(topBottomHalf), physics::RigidState(topPos), frameProps);
-        const entt::entity frameBottom = engine.addRigidBody(physics::CubeShape(topBottomHalf), physics::RigidState(bottomPos), frameProps);
-        const entt::entity frameLeft = engine.addRigidBody(physics::CubeShape(sideHalf), physics::RigidState(leftPos), frameProps);
-        const entt::entity frameRight = engine.addRigidBody(physics::CubeShape(sideHalf), physics::RigidState(rightPos), frameProps);
+        const entt::entity frameTop = engine.addRigidBody(physics::CubeShape(topBottomHalf), physics::BodyState(physics::Pose(topPos)), frameProps);
+        const entt::entity frameBottom = engine.addRigidBody(physics::CubeShape(topBottomHalf), physics::BodyState(physics::Pose(bottomPos)), frameProps);
+        const entt::entity frameLeft = engine.addRigidBody(physics::CubeShape(sideHalf), physics::BodyState(physics::Pose(leftPos)), frameProps);
+        const entt::entity frameRight = engine.addRigidBody(physics::CubeShape(sideHalf), physics::BodyState(physics::Pose(rightPos)), frameProps);
 
         const Vector3r handleHalf((real_t)0.012, (real_t)0.018, (real_t)0.140);
         const Vector3r handlePos((real_t)0.0, (real_t)0.0, -(innerHalfZ + (real_t)2.0 * frameBar + handleHalf.z()));
-        const entt::entity handle = engine.addRigidBody(physics::CubeShape(handleHalf), physics::RigidState(handlePos), physics::RigidProps::withDensity((real_t)520.0));
+        const entt::entity handle = engine.addRigidBody(physics::CubeShape(handleHalf), physics::BodyState(physics::Pose(handlePos)), physics::RigidProps::withDensity((real_t)520.0));
 
         engine.addRigidConstraint(frameTop, handle);
         engine.addRigidConstraint(frameBottom, handle);
@@ -97,7 +97,7 @@ class TennisScene : public SceneBase {
             physics::BeamSpringParams::fromMaterial((real_t)5.0e10, (real_t)0.35, (real_t)1.0, (real_t)1.0, (real_t)1.0, (real_t)1.0, (real_t)1.0, (real_t)0.0005);
         stringSprings.relaxedInInitialConfiguration().withAxialPretension((real_t)0.0025);  // About 10 um shortening per element
         const physics::RigidProps stringProps = physics::RigidProps::withDensity((real_t)1200.0);
-        const physics::RigidState stringStateDefaults(Vector3r::Zero(), Vector3r::Zero(), Quaternion4r::Identity(), Vector3r::Zero());
+        const physics::BodyState stringStateDefaults;
 
         auto buildPolylineBeam = [&](const std::vector<Vector3r>& pts, entt::entity attachA, entt::entity attachB, const std::string& /*tag*/) {
             std::vector<std::unique_ptr<LinearSpline>> ownedParts;
@@ -174,10 +174,8 @@ class TennisScene : public SceneBase {
         }
 
         // ── Tennis ball ───────────────────────────────────────────────────────
-        physics::RigidState ballState;
-        ballState.position = Vector3r((real_t)-0.05, (real_t)0.0, (real_t)0.0);
-        ballState.linearVelocity = Vector3r((real_t)7.0, (real_t)0.0, (real_t)0.0);
-        // engine.addSoftBody("res/meshes/sphere.obj", (real_t)1.0e5, (real_t)0.05, ballState.position, ballState.orientation, ballState.linearVelocity, ballState.angularVelocity, (real_t)0.057,
+        physics::BodyState ballState(physics::Pose(Vector3r((real_t)-0.05, (real_t)0.0, (real_t)0.0)), Vector3r((real_t)7.0, (real_t)0.0, (real_t)0.0));
+        // engine.addSoftBody("res/meshes/sphere.obj", (real_t)1.0e5, (real_t)0.05, ballState.position(), ballState.quaternion(), ballState.linearVelocity(physics::Basis::Inertial), ballState.angularVelocity(physics::Basis::Body), (real_t)0.057,
         //                    (real_t)0.005);
         engine.addRigidBody(physics::SphereShape((real_t)0.033), ballState, physics::RigidProps::withDensity((real_t)800.0));
     }

@@ -34,10 +34,10 @@ builds a dynamic capsule from scratch:
    const auto e = reg.create();                       // 1. bare entity
 
    // 2. Core kinematic state (every rigid body gets these)
-   reg.emplace<C_Position3>(e, state.position);       // world pos (m)
-   reg.emplace<C_Orientation>(e, state.orientation);  // unit quaternion
-   reg.emplace<C_LinearVelocity3>(e, state.linearVelocity);
-   reg.emplace<C_AngularVelocity3>(e, state.angularVelocity);
+   reg.emplace<C_Position3>(e, state.position());                                // I_r_OC (m)
+   reg.emplace<C_Orientation>(e, C_Orientation::fromQuaternion(state.quaternion()));  // q_IB and A_IB
+   reg.emplace<C_LinearVelocity3>(e, state.linearVelocity(Basis::Inertial));     // I_v_C
+   reg.emplace<C_AngularVelocity3>(e, state.angularVelocity(Basis::Body));       // B_omega_IB
 
    // 3. Pipeline participation tags
    if (props.visual)        reg.emplace<C_VisualObject>(e);     // VTK output
@@ -87,13 +87,10 @@ Position and orientation
      - Meaning
    * - :cpp:struct:`C_Position3 <cardillo::C_Position3>`
      - :cpp:type:`Vector3r <cardillo::Vector3r>` value
-     - Inertial-space position (m).
+     - Position, inertial basis (m).
    * - :cpp:struct:`C_Orientation <cardillo::C_Orientation>`
-     - :cpp:type:`Quaternion4r <cardillo::Quaternion4r>` value
-     - Inertial-space orientation as a unit quaternion.
-   * - :cpp:struct:`C_DirectorTriad <cardillo::C_DirectorTriad>`
-     - ``Matrix33r value``
-     - Body Basis triad (used for director-type bodies).
+     - :cpp:type:`Quaternion4r <cardillo::Quaternion4r>` value, ``Matrix33r A_IB``
+     - Orientation: unit quaternion q_IB (``value``) and transformation matrix A_IB (body basis to inertial basis), kept in sync by ``setValue()``.
 
 Velocity and acceleration
 """""""""""""""""""""""""
@@ -107,16 +104,16 @@ Velocity and acceleration
      - Meaning
    * - :cpp:struct:`C_LinearVelocity3 <cardillo::C_LinearVelocity3>`
      - :cpp:type:`Vector3r <cardillo::Vector3r>` value
-     - Inertial-space linear velocity (m/s).
+     - Linear velocity, inertial basis (m/s).
    * - :cpp:struct:`C_AngularVelocity3 <cardillo::C_AngularVelocity3>`
      - :cpp:type:`Vector3r <cardillo::Vector3r>` value
-     - Body Basis angular velocity (rad/s).
+     - Angular velocity, body basis (rad/s).
    * - :cpp:struct:`C_LinearAcceleration3 <cardillo::C_LinearAcceleration3>`
      - :cpp:type:`Vector3r <cardillo::Vector3r>` value
      - Current linear acceleration accumulator.
    * - :cpp:struct:`C_AngularAcceleration3 <cardillo::C_AngularAcceleration3>`
      - :cpp:type:`Vector3r <cardillo::Vector3r>` value
-     - Current angular acceleration accumulator.
+     - Current angular acceleration accumulator (body basis).
 
 Mass and inertia
 """""""""""""""""
@@ -133,12 +130,12 @@ Mass and inertia
      - Body mass (kg). Zero → static body.
    * - :cpp:struct:`C_InertiaDiag <cardillo::C_InertiaDiag>`
      - :cpp:type:`Vector3r <cardillo::Vector3r>` I
-     - Body Basis diagonal inertia: :math:`[I_{xx},\, I_{yy},\, I_{zz}]`.
+     - Diagonal inertia, body basis: :math:`[I_{xx},\, I_{yy},\, I_{zz}]`.
 
 Shape data components
 """""""""""""""""""""
 
-Rigid-body primitives (local geometry in the Body Basis):
+Rigid-body primitives (local geometry in the body basis):
 
 .. list-table::
    :header-rows: 1
@@ -148,11 +145,11 @@ Rigid-body primitives (local geometry in the Body Basis):
      - Fields
      - Meaning
    * - :cpp:struct:`C_Cube <cardillo::C_Cube>`
-     - :cpp:type:`Vector3r <cardillo::Vector3r>` center, :cpp:type:`Vector3r <cardillo::Vector3r>` halfExtents, :cpp:type:`Quaternion4r <cardillo::Quaternion4r>` q
-     - Box geometry + pose.
+     - :cpp:type:`Vector3r <cardillo::Vector3r>` S_r_CS, :cpp:type:`Vector3r <cardillo::Vector3r>` halfExtents, :cpp:type:`Quaternion4r <cardillo::Quaternion4r>` q_BS
+     - Box geometry and its pose in the body: center S relative to the center of mass (box basis S) and box basis S relative to the body basis.
    * - :cpp:struct:`C_Capsule <cardillo::C_Capsule>`
-     - ``real_t radius``, ``halfLength``
-     - Capsule shape (z-axis long).
+     - ``real_t radius``, ``halfLength``, ``Matrix33r A_BS``
+     - Capsule shape, long axis along the z-axis of the shape basis S; A_BS maps the shape basis to the body basis.
    * - :cpp:struct:`C_Cylinder <cardillo::C_Cylinder>`
      - ``real_t radius``, ``halfLength``
      - Cylinder shape (z-axis long).
@@ -258,10 +255,10 @@ These are written by external callers and read by the Moreau integrator each ste
      - Meaning
    * - :cpp:struct:`C_ExternalForce <cardillo::C_ExternalForce>`
      - :cpp:type:`Vector3r <cardillo::Vector3r>` f
-     - Inertial-frame force applied this step (N).
+     - Force applied this step, inertial basis (N).
    * - :cpp:struct:`C_ExternalTorque <cardillo::C_ExternalTorque>`
      - :cpp:type:`Vector3r <cardillo::Vector3r>` tau
-     - Inertial-frame torque applied this step (Nm).
+     - Torque applied this step, body basis (Nm).
 
 Output and bookkeeping data components
 """""""""""""""""""""""""""""""""""""""
@@ -309,8 +306,6 @@ Tags (presence indicates behaviour)
      - This entity is a rigid body (6 DOF). Together with ``C_Mass`` it identifies dynamic bodies.
    * - ``C_PointMassTag``
      - This entity is a point particle (3 translational DOF only, no rotation).
-   * - ``C_RigidBodyDirectorTag``
-     - Director-type rigid body (supports additional orientation degrees of freedom).
    * - ``C_Collidable``
      - Include this body in collision detection. Removing it makes the body invisible to the narrow-phase without touching other components.
    * - ``C_VisualObject``

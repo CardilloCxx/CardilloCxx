@@ -20,7 +20,7 @@ public:
 
         // Ground plane
         physics::CubeShape groundShape(Vector3r(1, 1, 0.1));
-        physics::RigidState groundState; groundState.position = Vector3r(0,0,-0.1); groundState.setOrientation(Quaternion4r::Identity());
+        physics::BodyState groundState(physics::Pose(Vector3r(0,0,-0.1), Quaternion4r::Identity()));
         engine.addStaticBody(groundShape, groundState);
 
         // Cylinder approximation
@@ -32,10 +32,8 @@ public:
         const real_t tilt = (real_t) M_PI_2 + 0.4; // radians
         Quaternion4r q = Quaternion4r(Eigen::AngleAxis<real_t>(tilt, Vector3r::UnitX()));
 
-        physics::RigidState state; 
-        state.position = Vector3r(0.0, 0.0, radius + (real_t)0.001);
-        state.setOrientation(q);
-        state.angularVelocity = q.toRotationMatrix().transpose() * Vector3r((real_t)0.00, (real_t)0.0, (real_t)50.0);
+        physics::BodyState state(physics::Pose(Vector3r(0.0, 0.0, radius + (real_t)0.001), q));
+        state.setAngularVelocity(Vector3r((real_t)0.0, (real_t)0.0, (real_t)50.0), physics::Basis::Inertial);  // spin about the inertial z-axis
         physics::RigidProps props(mass);
         entt::entity e = engine.addRigidBody(physics::CylinderShape(radius, halfLength), state, props);
         engine.track(e, "euler_disk_cylinder");

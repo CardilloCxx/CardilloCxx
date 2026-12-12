@@ -94,7 +94,7 @@ Fields
        ``[torsion, bend-y, bend-z]``.
    * - ``Ke_direct``
      - ``nullopt``
-     - Optional direct override for ``Ke`` (N/m, beam-local frame).
+     - Optional direct override for ``Ke`` (N/m, beam-local basis).
        When set, ``E``, ``nu``, and ``scaleKe`` are ignored for extensional/shear.
    * - ``Kf_direct``
      - ``nullopt``
@@ -191,8 +191,8 @@ section *Discrete Cosserat rod elements*).
 
 **Nodes.** Every node is a rigid body with position :math:`\mathbf r_i`,
 quaternion :math:`\mathbf P_i = (p_0, \mathbf p)` and velocities
-:math:`(\mathbf v_i, \boldsymbol\omega_i)` (inertial linear velocity, body-fixed
-angular velocity), with
+:math:`(\mathbf v_i, \boldsymbol\omega_i)` (linear velocity in the inertial basis, angular velocity in the
+body basis), with
 
 .. math::
 
@@ -275,7 +275,7 @@ with beam constraints. Returns the root and tip entity handles.
        const misc::SplinePattern& spline,  // geometry of the rod centreline
        const BeamCrossSection& section,    // cross-section geometry + type
        const BeamSpringParams& springs,    // material / stiffness params
-       const RigidState& stateDefaults,    // default state applied to all segments
+       const BodyState& stateDefaults,     // state of the spline basis: segment poses and velocities follow from it
        const RigidProps& propsDefaults,    // default props (mass/density, flags)
        size_t segments                     // number of rigid segments
    );
@@ -301,7 +301,7 @@ connected to the root of the next. Returns the overall root and tip.
        const std::vector<const misc::SplinePattern*>& splines,
        const BeamCrossSection& section,
        const BeamSpringParams& springs,
-       const RigidState& stateDefaults,
+       const BodyState& stateDefaults,
        const RigidProps& propsDefaults,
        size_t segments   // total segments distributed across all splines
    );
@@ -327,13 +327,13 @@ Complete example
        0.01   // light Rayleigh damping
    );
 
-   RigidState defaultState;                  // segments positioned by spline
+   BodyState defaultState;                   // segments positioned by spline
    RigidProps defaultProps = RigidProps::withDensity(1150.0); // nylon density
 
    auto [beamRoot, beamTip] = engine.createBeam(spline, section, springs,
                                                  defaultState, defaultProps, 32);
 
-   // Pin the root to the world
+   // Pin the root to the inertial frame
    engine.addHingeConstraint(beamRoot, entt::null,
        JointFrame::fromAxis(Vector3r::Zero(), Vector3r::UnitZ()),
        0.0, 0.0);

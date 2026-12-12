@@ -21,15 +21,16 @@ public:
 
         // Spool
         auto spool_shape = physics::MeshShape{spoolMeshPath, Vector3r(0.075, 0.075, 0.075)};
-        auto spool_state = physics::RigidState{Vector3r(0.0, 0.0, 1.0)};
+        auto spool_state = physics::BodyState{physics::Pose(Vector3r(0.0, 0.0, 1.0))};
         auto spool_props = physics::RigidProps{1.0};
         m_spool = engine.addRigidBody(spool_shape, spool_state, spool_props);
         // Kinematically driven spool: fixed position, rotation with 1.5 rad/s about the drum axis
-        // (world y, the y-axis of the spool mesh). The pose is taken from the created body, since a
+        // (inertial y-axis, the y-axis of the spool mesh). The pose is taken from the created body, since a
         // dynamic mesh body is shifted to its center of mass and rotated to its principal axes (it
-        // differs from spool_state); the rotation is prescribed relative to it in world axes.
-        const Vector3r spoolPos = engine.ecs().get<C_Position3>(m_spool).value;
-        const Quaternion4r spoolOri = engine.ecs().get<C_Orientation>(m_spool).value;
+        // differs from spool_state); the rotation is prescribed relative to it about inertial axes.
+        const physics::Pose spoolPose = engine.getPose(m_spool);
+        const Vector3r spoolPos = spoolPose.position();
+        const Quaternion4r spoolOri = spoolPose.quaternion();
         engine.makeStatic(m_spool);
         engine.addTrajectory(m_spool, [spoolPos, spoolOri](real_t t) -> TrajectoryPose {
             return TrajectoryPose{spoolPos, Quaternion4r(Eigen::AngleAxis<real_t>((real_t)1.5 * t, Vector3r::UnitY())) * spoolOri};
@@ -55,20 +56,18 @@ public:
             Vector3r omega = Vector3r::Zero();
 
             physics::MeshShape shape{meshPath, scale};
-            physics::RigidState state; state.position = pos; state.setOrientation(ori); state.linearVelocity = vlin; state.angularVelocity = omega;
+            const physics::BodyState state(physics::Pose(pos, ori), vlin, omega);
             physics::RigidProps props; props.mass = mass;
             auto link = engine.addRigidBody(shape, state, props);
 
             if (i == 0) {
                 // Hang the first link at the bottom of the spool core. The attachment points are given
-                // in world coordinates and converted to the body frames, which are the principal-axes
+                // in the inertial basis and converted to the body bases, which are the principal-axes
                 // frames of the meshes (they differ from the nominal mesh frames).
                 const Vector3r spoolAttach = spoolPos - Vector3r(0.0, 0.0, spool_radius);  // bottom of the core
-                const Vector3r linkPos = engine.ecs().get<C_Position3>(link).value;
-                const Vector3r linkAttach = linkPos + Vector3r(0.0, 0.0, linkHeight / 2);  // top end of the link
-                const Matrix33r R_spool = spoolOri.toRotationMatrix();
-                const Matrix33r R_link = engine.ecs().get<C_Orientation>(link).value.toRotationMatrix();
-                engine.addLinearDistanceConstraint(m_spool, link, R_spool.transpose() * (spoolAttach - spoolPos), R_link.transpose() * (linkAttach - linkPos));
+                const physics::Pose linkPose = engine.getPose(link);
+                const Vector3r linkAttach = linkPose.position() + Vector3r(0.0, 0.0, linkHeight / 2);  // top end of the link
+                engine.addLinearDistanceConstraint(m_spool, link, spoolPose.inertialPointToBody(spoolAttach), linkPose.inertialPointToBody(linkAttach));
             }
         }
     }

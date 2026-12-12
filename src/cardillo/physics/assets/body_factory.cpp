@@ -56,13 +56,11 @@ std::vector<entt::entity> BodyFactory::addSoftBody(World& sys, const std::string
 
     real_t nodeMass = (totalMass > (real_t)0) ? (totalMass / (real_t)N) : (real_t)0.02;
 
-    Matrix33r R = orientation.toRotationMatrix();
-    const Vector3r angularVelocityWorld = R * angularVelocity;  // angularVelocity is given in the body-fixed frame
+    // The soft body moves rigidly at creation; its reference point is the mesh origin (angularVelocity in the body basis).
+    const BodyState state(Pose(position, orientation), linearVelocity, angularVelocity);
     nodes.reserve(N);
-    for (const auto& p0 : sb.positions) {
-        Vector3r pw = position + R * p0;
-        Vector3r vw = linearVelocity + angularVelocityWorld.cross(pw - position);
-        entt::entity id = addPointMass(sys, nodeMass, pw, vw, nodeRadius);
+    for (const auto& B_r_CP : sb.positions) {  // node P relative to the mesh origin, body basis
+        entt::entity id = addPointMass(sys, nodeMass, state.pose().bodyPointToInertial(B_r_CP), state.pointVelocity(B_r_CP, Basis::Inertial), nodeRadius);
         nodes.push_back(id);
     }
 
@@ -70,9 +68,9 @@ std::vector<entt::entity> BodyFactory::addSoftBody(World& sys, const std::string
         int i = e.first;
         int j = e.second;
         if (i >= 0 && j >= 0 && (size_t)i < nodes.size() && (size_t)j < nodes.size()) {
-            entt::entity A = nodes[(size_t)i];
-            entt::entity B = nodes[(size_t)j];
-            ConstraintFactory::addLinearDistanceConstraint(sys, A, B, Vector3r::Zero(), Vector3r::Zero(), stiffness, damping);
+            const entt::entity e1 = nodes[(size_t)i];
+            const entt::entity e2 = nodes[(size_t)j];
+            ConstraintFactory::addLinearDistanceConstraint(sys, e1, e2, Vector3r::Zero(), Vector3r::Zero(), stiffness, damping);
         }
     }
 

@@ -125,6 +125,7 @@ class DynamicsAssembler {
     VectorXr contactPercussions() const;
     void setContactPercussions(const VectorXr& percussions);
 
+   private:
     std::vector<collision::Contact>* m_contacts_ptr{nullptr};
 
     // Cached sizes
@@ -132,12 +133,11 @@ class DynamicsAssembler {
     index_t m_numV{0};
 
     // Rebuild helpers
-    void rebuildMass_();
-    void rebuildForces_();
-    void rebuildW_();
-    void rebuildInteractionW_();
+    void rebuildMass();
+    void rebuildForces();
+    void rebuildW();
+    void rebuildInteractionW();
 
-   private:
     World& m_world;
     // Non-owning pointers to external subsystems (moved out of World)
     collision::CollisionCoal* m_collision_mgr{nullptr};

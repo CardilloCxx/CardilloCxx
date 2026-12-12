@@ -92,19 +92,16 @@ class ThreeDPrinterScene : public SceneBase {
         for (const auto& o : specs) specByName[o.name] = &o;
 
         auto addObject = [&](const ObjectSpec& o, const std::string& finalName, bool applyX180) {
-            physics::RigidState rs;
-            rs.position = Vector3r(o.x, o.y, o.z);
-
             const Quaternion4r qx(Eigen::AngleAxis<real_t>(degToRad(o.rxDeg), Vector3r::UnitX()));
             const Quaternion4r qy(Eigen::AngleAxis<real_t>(degToRad(o.ryDeg), Vector3r::UnitY()));
             const Quaternion4r qz(Eigen::AngleAxis<real_t>(degToRad(o.rzDeg), Vector3r::UnitZ()));
-            rs.setOrientation(qz * qy * qx);
+            physics::Pose pose(Vector3r(o.x, o.y, o.z), qz * qy * qx);
 
             if (applyX180) {
                 const Quaternion4r qRotX180(Eigen::AngleAxis<real_t>((real_t)M_PI, Vector3r::UnitX()));
-                rs.setOrientation(qRotX180 * rs.orientation());
-                rs.position = rotX180Pos(rs.position);
+                pose = physics::Pose(rotX180Pos(pose.position()), qRotX180 * pose.quaternion());
             }
+            const physics::BodyState rs(pose);
 
             if (o.isPin) {
                 const real_t radius = ((real_t)0.5) * (o.sx + o.sy);
@@ -128,13 +125,13 @@ class ThreeDPrinterScene : public SceneBase {
                 }
             }
 
-            pByName[finalName] = rs.position;
+            pByName[finalName] = pose.position();
         };
 
         // Build base scene objects from specs.
         for (const auto& o : specs) addObject(o, o.name, false);
 
-        // Add mirrored CoreXY side: motor + pins only, rotated around world X by 180deg.
+        // Add mirrored CoreXY side: motor + pins only, rotated around the inertial x-axis by 180deg.
         const std::vector<std::string> mirroredCoreXY = {"MotorR",         "MotorPinR",    "BackPinR",     "BackPinL",      "MiddlePinL",     "MiddlePinR",     "MotorPinR.001", "MiddlePinR.001",
                                                          "MiddlePinL.001", "BackPinR.001", "BackPinL.001", "MotorPinR.002", "MiddlePinR.002", "MiddlePinL.002", "BackPinR.002",  "BackPinL.002"};
         for (const auto& baseName : mirroredCoreXY) {
@@ -197,10 +194,10 @@ class ThreeDPrinterScene : public SceneBase {
             m_motor_constraints.push_back(engine.addRigidConstraint(getE(a.motorPin), getE(a.motor)));
 
             auto beamByY = [&](const std::string& pinName) {
-                const bool worldLeft = pByName.at(pinName).y() >= (real_t)0.0;
-                if (!flippedX180) return worldLeft ? std::string("BeamLeft") : std::string("BeamRight");
-                // Under 180deg rotation around X, local left/right is mirrored in world Y.
-                return worldLeft ? std::string("BeamRight") : std::string("BeamLeft");
+                const bool inertialLeft = pByName.at(pinName).y() >= (real_t)0.0;
+                if (!flippedX180) return inertialLeft ? std::string("BeamLeft") : std::string("BeamRight");
+                // Under 180deg rotation around X, local left/right is mirrored in inertial y.
+                return inertialLeft ? std::string("BeamRight") : std::string("BeamLeft");
             };
 
             engine.addHingeConstraint(getE(a.backPinR), getE(beamByY(a.backPinR)), physics::JointFrame::fromAxis(Vector3r::Zero(), Vector3r::UnitZ(), getE(a.backPinR)));
@@ -300,7 +297,7 @@ class ThreeDPrinterScene : public SceneBase {
                                                            .relaxedInStraightConfiguration()
                                                            .withAxialPretension((real_t)1.7e-3);
             const physics::RigidProps beltProps = physics::RigidProps::withDensity((real_t)1100.0);
-            const physics::RigidState beltStateDefaults(Vector3r::Zero(), Vector3r::Zero(), Quaternion4r::Identity(), Vector3r::Zero());
+            const physics::BodyState beltStateDefaults;
 
             auto beltEnds = engine.createBeams(beltSegs, beltSection, beltSprings, beltStateDefaults, beltProps, (size_t)1040, physics::BeamColliderMode::InterSegmentHull);
             if (beltEnds.first != entt::null) {
@@ -316,7 +313,7 @@ class ThreeDPrinterScene : public SceneBase {
         attachAssembly(makeAssembly(""), false);
         attachAssembly(makeAssembly("_X180"), true);
 
-        // Attach Printer frame to the world so it doesnt fall.
+        // Fix the printer frame in the inertial frame so that it does not fall.
         engine.addRigidConstraint(getE("BeamLeft"));
 
         // Collision disable between all created parts.

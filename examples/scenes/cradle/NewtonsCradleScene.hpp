@@ -22,19 +22,19 @@ public:
         const real_t bottomZ = 0.0;        // Absolute bottom Z coordinate
 
         const Vector3r pillarExtents(t, t, frameHz);
-        engine.addStaticBody(physics::CubeShape(pillarExtents), physics::RigidState(Vector3r(-frameHx, -frameHy, frameHz)));
-        engine.addStaticBody(physics::CubeShape(pillarExtents), physics::RigidState(Vector3r( frameHx, -frameHy, frameHz)));
-        engine.addStaticBody(physics::CubeShape(pillarExtents), physics::RigidState(Vector3r(-frameHx,  frameHy, frameHz)));
-        engine.addStaticBody(physics::CubeShape(pillarExtents), physics::RigidState(Vector3r( frameHx,  frameHy, frameHz)));
+        engine.addStaticBody(physics::CubeShape(pillarExtents), physics::BodyState(physics::Pose(Vector3r(-frameHx, -frameHy, frameHz))));
+        engine.addStaticBody(physics::CubeShape(pillarExtents), physics::BodyState(physics::Pose(Vector3r( frameHx, -frameHy, frameHz))));
+        engine.addStaticBody(physics::CubeShape(pillarExtents), physics::BodyState(physics::Pose(Vector3r(-frameHx,  frameHy, frameHz))));
+        engine.addStaticBody(physics::CubeShape(pillarExtents), physics::BodyState(physics::Pose(Vector3r( frameHx,  frameHy, frameHz))));
 
         const Vector3r horizontalExtents(frameHx + t, t, t);
         const Vector3r leftPos = Vector3r(0.0, -frameHy, topZ);
         const Vector3r rightPos = Vector3r(0.0,  frameHy, topZ);
-        auto leftTopBar = engine.addStaticBody(physics::CubeShape(horizontalExtents), physics::RigidState(leftPos));
-        auto rightTopBar = engine.addStaticBody(physics::CubeShape(horizontalExtents), physics::RigidState(rightPos));
+        auto leftTopBar = engine.addStaticBody(physics::CubeShape(horizontalExtents), physics::BodyState(physics::Pose(leftPos)));
+        auto rightTopBar = engine.addStaticBody(physics::CubeShape(horizontalExtents), physics::BodyState(physics::Pose(rightPos)));
 
-        engine.addStaticBody(physics::CubeShape(Vector3r(t, frameHy, t)), physics::RigidState(Vector3r(-frameHx, 0.0, bottomZ + t)));
-        engine.addStaticBody(physics::CubeShape(Vector3r(t, frameHy, t)), physics::RigidState(Vector3r( frameHx, 0.0, bottomZ + t)));
+        engine.addStaticBody(physics::CubeShape(Vector3r(t, frameHy, t)), physics::BodyState(physics::Pose(Vector3r(-frameHx, 0.0, bottomZ + t))));
+        engine.addStaticBody(physics::CubeShape(Vector3r(t, frameHy, t)), physics::BodyState(physics::Pose(Vector3r( frameHx, 0.0, bottomZ + t))));
 
         const int numSpheres = 7;
         const real_t radius = 0.038;
@@ -48,17 +48,16 @@ public:
         for (int i = 0; i < numSpheres; ++i) {
             real_t xPos = (i - (numSpheres-1) / 2.0) * spacing;
             
-            physics::RigidState state;
-            state.position = Vector3r(xPos, 0.0, ballZ);
+            physics::BodyState state(physics::Pose(Vector3r(xPos, 0.0, ballZ)));
 
             if (i == 0) {
-                state.linearVelocity = Vector3r(-2.0, 0.0, 0.0);
+                state.setLinearVelocity(Vector3r(-2.0, 0.0, 0.0), physics::Basis::Inertial);
             }
             if (i == 1) {
-                state.linearVelocity = Vector3r(-2.0, 0.0, 0.0);
+                state.setLinearVelocity(Vector3r(-2.0, 0.0, 0.0), physics::Basis::Inertial);
             }
             if (i == numSpheres - 1) {
-                state.linearVelocity = Vector3r(2.0, 0.0, 0.0);
+                state.setLinearVelocity(Vector3r(2.0, 0.0, 0.0), physics::Basis::Inertial);
             }
 
             auto sphereEnt = engine.addRigidBody(physics::SphereShape(radius), state, sphereProps);
@@ -82,7 +81,7 @@ public:
 //                 rightSpline,
 //                 crossSection,
 //                 springs,
-//                 physics::RigidState(Vector3r::Zero(), Quaternion4r::Identity()),
+//                 physics::BodyState(physics::Pose(Vector3r::Zero(), Quaternion4r::Identity())),
 //                 physics::RigidProps::withDensity(50.0),
 //                 10
 //             );
@@ -96,7 +95,7 @@ public:
 //                 leftSpline,
 //                 crossSection,
 //                 springs,
-//                 physics::RigidState(Vector3r::Zero(), Quaternion4r::Identity()),
+//                 physics::BodyState(physics::Pose(Vector3r::Zero(), Quaternion4r::Identity())),
 //                 physics::RigidProps::withDensity(50.0),
 //                 10
 //             );

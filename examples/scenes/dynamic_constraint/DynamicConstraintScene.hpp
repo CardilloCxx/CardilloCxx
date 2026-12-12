@@ -9,7 +9,7 @@ using namespace cardillo;
 // (buildBilateralFactorization()): the cache is keyed on the bilateral graph's *structure* (which
 // blocks exist, which pairs are coupled), not just observed to be stable in every example scene --
 // this scene actually changes that structure at runtime (a spring is added mid-simulation via
-// updateScene(), exercising World::markStructureDirty() and DynamicsAssembler::rebuildInteractionW_()'s
+// updateScene(), exercising World::markStructureDirty() and DynamicsAssembler::rebuildInteractionW()'s
 // unconditional-every-step rebuild of constraintResults()), so a stale-cache bug here would be
 // directly observable rather than just argued from the code.
 //

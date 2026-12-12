@@ -28,14 +28,14 @@ public:
 
         // Plane
         // engine.addStaticBody(physics::PlaneShape(Vector3r(0, 0, 1), Vector3r(0, 1, 0), (real_t)8, (real_t)8),
-        //                   physics::RigidState(Vector3r(0, 0, 0)));
+        //                   physics::BodyState(physics::Pose(Vector3r(0, 0, 0))));
 
         // Cone
         // engine.addStaticBody(physics::ConeShape((real_t)0.01, (real_t)0.10),
-        //             physics::RigidState(Vector3r(0, 0, 0)));
+        //             physics::BodyState(physics::Pose(Vector3r(0, 0, 0))));
 
         // Sphere
-        engine.addStaticBody(physics::SphereShape((real_t)0.05), physics::RigidState(Vector3r(0, 0, 0)));
+        engine.addStaticBody(physics::SphereShape((real_t)0.05), physics::BodyState(physics::Pose(Vector3r(0, 0, 0))));
 
         // Load BCC splines
         const std::filesystem::path bccRel = "res/bcc/openwork_trellis_pattern.bcc";  //"res/bcc/openwork_trellis_pattern.bcc" "res/bcc/flame_ribbing_pattern.bcc"
@@ -112,9 +112,9 @@ public:
         // springs.setDampingFromFactor((real_t)0.02);
 
         physics::RigidProps props = physics::RigidProps::withDensity(density);
-        auto rot = Quaternion4r(Eigen::AngleAxis<real_t>((real_t)M_PI_2 / 6.0, Vector3r::UnitX()));
+        const Quaternion4r q_IB(Eigen::AngleAxis<real_t>((real_t)M_PI_2 / 6.0, Vector3r::UnitX()));
 
-        physics::RigidState stateDefaults(offset, Vector3r(0, 0, 0), rot, Vector3r(0, 0, 5));
+        physics::BodyState stateDefaults(physics::Pose(offset, q_IB), Vector3r(0, 0, 0), Vector3r(0, 0, 5));
 
         const float totalLength = std::accumulate(splines.begin(), splines.end(), 0.0f,
                                               [](float sum, const std::shared_ptr<SplinePattern>& sp) {
@@ -192,7 +192,7 @@ public:
         //             }
         //         }
         //
-        //         // Compute world-space AABB after offset
+        //         // Compute the AABB (inertial basis) after offset
         //         const Vector3r bbMinW = bbMin + offset;
         //         const Vector3r bbMaxW = bbMax + offset;
         //
@@ -208,10 +208,10 @@ public:
         //         const Vector3r rightCubePos(bbMaxW.x() + cubeHalfExtents.x() + 0.0075, centerY, centerZ);
         //
         //         m_leftCube = engine.addRigidBody(physics::CubeShape(cubeHalfExtents),
-        //                                       physics::RigidState(leftCubePos),
+        //                                       physics::BodyState(physics::Pose(leftCubePos)),
         //                                       physics::RigidProps((real_t)1e10));
         //         m_rightCube = engine.addRigidBody(physics::CubeShape(cubeHalfExtents),
-        //                                        physics::RigidState(rightCubePos),
+        //                                        physics::BodyState(physics::Pose(rightCubePos)),
         //                                        physics::RigidProps((real_t)1e10));
         //
         //         // Select 10 beam elements on each +/-X edge, closest to targets on the inner face
@@ -295,8 +295,8 @@ public:
     //         if (!haveCubes) return;
     //
     //         // Cancel gravity
-    //         engine.applyForce(m_leftCube,  -engine.gravity() * engine.getMass(m_leftCube).diagonal(), Vector3r::Zero());
-    //         engine.applyForce(m_rightCube, -engine.gravity() * engine.getMass(m_rightCube).diagonal(), Vector3r::Zero());
+    //         engine.applyForce(m_leftCube,  -engine.gravity() * engine.getMass(m_leftCube).diagonal(), physics::Basis::Inertial);
+    //         engine.applyForce(m_rightCube, -engine.gravity() * engine.getMass(m_rightCube).diagonal(), physics::Basis::Inertial);
     //
     //         // First phase: move toward each other for 0.5 s with smooth accel/decel
     //         if (t <= m_moveDuration) {

@@ -24,7 +24,7 @@ public:
         const real_t rodRadius = (real_t)0.0017;
         const real_t rodHalfLength = (real_t)0.15; // 30cm total
         physics::CapsuleShape rodShape(rodRadius, rodHalfLength);
-        physics::RigidState rodState(Vector3r(0.0,0.0,-0.145));
+        physics::BodyState rodState(physics::Pose(Vector3r(0.0,0.0,-0.145)));
         engine.addStaticBody(rodShape, rodState);
 
         // 2) Dynamic ring and woodpecker meshes (already authored at correct positions)
@@ -32,11 +32,11 @@ public:
         const real_t rhoRing = (real_t)400;      // kg/m^3
         const real_t rhoWoodpecker = (real_t)400; // kg/m^3
         auto ring = engine.addRigidBody(physics::MeshShape(std::string(CARDILLO_SOURCE_DIR) + "/res/meshes/woodpecker_ring.obj"),
-                                     physics::RigidState(Vector3r::Zero(), Vector3r(0.0, 0.0, 0.0)),
+                                     physics::BodyState(physics::Pose(Vector3r::Zero()), Vector3r(0.0, 0.0, 0.0)),
                                      physics::RigidProps::withDensity(rhoRing));
 
         auto pecker = engine.addRigidBody(physics::MeshShape(std::string(CARDILLO_SOURCE_DIR) + "/res/meshes/woodpecker.obj"),
-                                       physics::RigidState(Vector3r::Zero(), Vector3r(0.0, 0.0, -0.2)),
+                                       physics::BodyState(physics::Pose(Vector3r::Zero()), Vector3r(0.0, 0.0, -0.2)),
                                        physics::RigidProps::withDensity(rhoWoodpecker));
 
         // 3) Place hinge at ring edge (radius 5mm) in -Y direction and offset woodpecker 1cm further -Y
@@ -97,7 +97,7 @@ public:
             props.collidable = false; 
 
             auto endpoints = engine.createBeams(parts, section, springs,
-                                             physics::RigidState{},
+                                             physics::BodyState{},
                                              props,
                                              segments);
 

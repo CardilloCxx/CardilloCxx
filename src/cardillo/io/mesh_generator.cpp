@@ -1,8 +1,7 @@
 #include "mesh_generator.hpp"
 #include <cmath>
 #include <unordered_map>
-#include "../rigid_body/rigid_body.hpp"
-#include "../rigid_body/transformations.hpp"
+#include "../physics/body_kinematics.hpp"
 #include "../misc/convex_hull.hpp"
 
 namespace cardillo::io {
@@ -246,7 +245,7 @@ namespace {
 // Local-space (pre-transform) tessellation cache for shapes whose geometry never changes after
 // creation (radius/halfLength/height/segment counts are fixed at entity creation and never
 // reassigned anywhere in this codebase -- verified, not assumed). Regenerating these every output
-// frame is pure wasted trig work, since only the entity's world transform (R, center) actually
+// frame is pure wasted trig work, since only the entity's pose (R, center) actually
 // changes frame to frame. Keyed by entt::entity: EnTT encodes a generation/version in the entity
 // value itself, so a destroyed-and-recreated entity naturally gets a different key rather than
 // colliding with a stale cache entry for a different shape.
@@ -295,30 +294,30 @@ void fillCommonEntityData(const entt::registry& reg, entt::entity e, io::MeshGen
         out.beamLengthRatio = (be.l0 > (real_t)0) ? (be.l / be.l0) : (real_t)1;
     }
 
-    const auto state = RigidBody::getState(reg, e);
+    const physics::BodyState state = physics::readBodyState(reg, e);
 
     if (reg.any_of<C_LinearVelocity3>(e)) {
-        out.vlin = state.linearVelocity;
+        out.I_v_C = state.linearVelocity(physics::Basis::Inertial);
         out.hasKinematics = true;
     }
     if (reg.any_of<C_AngularVelocity3>(e)) {
-        out.omega = state.angularVelocity;
+        out.B_omega_IB = state.angularVelocity(physics::Basis::Body);
         out.hasKinematics = true;
     }
     if (reg.any_of<C_LinearAcceleration3>(e)) {
-        out.alin = reg.get<C_LinearAcceleration3>(e).value;
+        out.I_a_C = reg.get<C_LinearAcceleration3>(e).value;
     }
     if (reg.any_of<C_AngularAcceleration3>(e)) {
-        out.alpha = reg.get<C_AngularAcceleration3>(e).value;
+        out.B_psi_IB = reg.get<C_AngularAcceleration3>(e).value;
     }
 
-    out.center = state.position;
-    out.R = state.rotation();
+    out.I_r_OC = state.position();
+    out.A_IB = state.transformationMatrix();
 }
 
 bool buildSoftBodyMesh(const entt::registry& reg, entt::entity e, io::MeshGenerator::EntityMesh& out) {
     const auto& surf = reg.get<C_SoftBodySurface>(e);
-    out.center.setZero();
+    out.I_r_OC.setZero();
     out.vertices.reserve(surf.nodes.size());
     out.perVertexVelocity.reserve(surf.nodes.size());
     out.perVertexAcceleration.reserve(surf.nodes.size());
@@ -349,9 +348,8 @@ bool buildSoftBodyMesh(const entt::registry& reg, entt::entity e, io::MeshGenera
 
 bool buildPlaneMeshTriangles(const entt::registry& reg, entt::entity e, io::MeshGenerator::EntityMesh& out) {
     const auto& pl = reg.get<C_Plane>(e);
-    const auto state = RigidBody::getState(reg, e);
-    const auto& pos = state.position;
-    out.center = pos;
+    const Vector3r pos = physics::readPose(reg, e).position();
+    out.I_r_OC = pos;
 
     Vector3r n = pl.normal.normalized();
     Vector3r a = pl.up - pl.up.dot(n) * n;
@@ -373,19 +371,18 @@ bool buildPlaneMeshTriangles(const entt::registry& reg, entt::entity e, io::Mesh
 
 bool buildCubeMeshTriangles(const entt::registry& reg, entt::entity e, io::MeshGenerator::EntityMesh& out) {
     const auto& c = reg.get<C_Cube>(e);
-    Quaternion4r qLocal = c.q;
-    Matrix33r Rw = out.R * qLocal.toRotationMatrix();
-    out.R = Rw;
-    out.center = out.center + (Rw * c.center);
+    // Box basis S (q_BS relative to the body basis) and box center S
+    const Matrix33r A_IS = out.A_IB * c.q_BS.toRotationMatrix();
+    const Vector3r I_r_OS = out.I_r_OC + A_IS * c.S_r_CS;
 
-    const Vector3r ex = Rw * Vector3r::UnitX();
-    const Vector3r ey = Rw * Vector3r::UnitY();
-    const Vector3r ez = Rw * Vector3r::UnitZ();
+    const Vector3r ex = A_IS * Vector3r::UnitX();
+    const Vector3r ey = A_IS * Vector3r::UnitY();
+    const Vector3r ez = A_IS * Vector3r::UnitZ();
     const Vector3r vx = ex * c.halfExtents.x();
     const Vector3r vy = ey * c.halfExtents.y();
     const Vector3r vz = ez * c.halfExtents.z();
-    out.vertices = {out.center - vx - vy - vz, out.center + vx - vy - vz, out.center + vx + vy - vz, out.center - vx + vy - vz,
-                    out.center - vx - vy + vz, out.center + vx - vy + vz, out.center + vx + vy + vz, out.center - vx + vy + vz};
+    out.vertices = {I_r_OS - vx - vy - vz, I_r_OS + vx - vy - vz, I_r_OS + vx + vy - vz, I_r_OS - vx + vy - vz,
+                    I_r_OS - vx - vy + vz, I_r_OS + vx - vy + vz, I_r_OS + vx + vy + vz, I_r_OS - vx + vy + vz};
 
     out.triangles = {Eigen::Vector3i(0, 1, 2), Eigen::Vector3i(0, 2, 3), Eigen::Vector3i(4, 6, 5), Eigen::Vector3i(4, 7, 6), Eigen::Vector3i(0, 3, 7), Eigen::Vector3i(0, 7, 4),
                      Eigen::Vector3i(1, 5, 6), Eigen::Vector3i(1, 6, 2), Eigen::Vector3i(0, 4, 5), Eigen::Vector3i(0, 5, 1), Eigen::Vector3i(3, 2, 6), Eigen::Vector3i(3, 6, 7)};
@@ -409,8 +406,8 @@ bool buildCapsuleMeshTriangles(const entt::registry& reg, entt::entity e, io::Me
     });
     out.triangles = cached.triangles;
     out.vertices.resize(cached.vertices.size());
-    const Matrix33r localRotation = reg.get<C_Capsule>(e).localRotation;
-    for (std::size_t i = 0; i < cached.vertices.size(); ++i) out.vertices[i] = out.R * localRotation * cached.vertices[i] + out.center;
+    const Matrix33r A_BS = reg.get<C_Capsule>(e).A_BS;
+    for (std::size_t i = 0; i < cached.vertices.size(); ++i) out.vertices[i] = out.A_IB * A_BS * cached.vertices[i] + out.I_r_OC;
     return !out.vertices.empty();
 }
 
@@ -421,7 +418,7 @@ bool buildCylinderMeshTriangles(const entt::registry& reg, entt::entity e, io::M
     });
     out.triangles = cached.triangles;
     out.vertices.resize(cached.vertices.size());
-    for (std::size_t i = 0; i < cached.vertices.size(); ++i) out.vertices[i] = out.R * cached.vertices[i] + out.center;
+    for (std::size_t i = 0; i < cached.vertices.size(); ++i) out.vertices[i] = out.A_IB * cached.vertices[i] + out.I_r_OC;
     return !out.vertices.empty();
 }
 
@@ -432,7 +429,7 @@ bool buildConeMeshTriangles(const entt::registry& reg, entt::entity e, io::MeshG
     });
     out.triangles = cached.triangles;
     out.vertices.resize(cached.vertices.size());
-    for (std::size_t i = 0; i < cached.vertices.size(); ++i) out.vertices[i] = out.R * cached.vertices[i] + out.center;
+    for (std::size_t i = 0; i < cached.vertices.size(); ++i) out.vertices[i] = out.A_IB * cached.vertices[i] + out.I_r_OC;
     return !out.vertices.empty();
 }
 
@@ -446,7 +443,7 @@ bool buildMeshAssetTriangles(const World& sys, entt::entity e, io::MeshGenerator
         out.vertices.reserve(V.size());
         for (const auto& v : V) {
             Vector3r p((real_t)v[0], (real_t)v[1], (real_t)v[2]);
-            out.vertices.push_back(out.R * p + out.center);
+            out.vertices.push_back(out.A_IB * p + out.I_r_OC);
         }
         out.triangles.reserve(F.size());
         for (const auto& t : F) out.triangles.emplace_back((int)t[0], (int)t[1], (int)t[2]);
@@ -478,7 +475,7 @@ bool buildSphereMeshTriangles(const entt::registry& reg, entt::entity e, io::Mes
         }
     });
     out.vertices.resize(cached.vertices.size());
-    for (std::size_t i = 0; i < cached.vertices.size(); ++i) out.vertices[i] = out.R * cached.vertices[i] + out.center;
+    for (std::size_t i = 0; i < cached.vertices.size(); ++i) out.vertices[i] = out.A_IB * cached.vertices[i] + out.I_r_OC;
     out.uvs = cached.uvs;
     out.hasUV = true;
     out.triangles = cached.triangles;
@@ -488,23 +485,20 @@ bool buildSphereMeshTriangles(const entt::registry& reg, entt::entity e, io::Mes
 bool buildConvexHullMeshTriangles(const entt::registry& reg, entt::entity e, io::MeshGenerator::EntityMesh& out) {
     const auto hull = reg.get<C_BeamHull>(e);
     std::vector<Vector3r> vertices, velocities;
-    vertices.reserve(hull.polygonA.size() + hull.polygonB.size());
-    velocities.reserve(hull.polygonA.size() + hull.polygonB.size());
+    vertices.reserve(hull.polygonLeft.size() + hull.polygonRight.size());
+    velocities.reserve(hull.polygonLeft.size() + hull.polygonRight.size());
 
-    auto stateA = RigidBody::getState(reg, hull.endA);
-    auto stateB = RigidBody::getState(reg, hull.endB);
-    auto inertial = RigidBody::RigidState::inertial();
-
-    auto addRing = [&](const RigidBody::RigidState& node, const std::vector<Vector2r>& crosssection) {
+    // Cross-section rings in the node's y-z plane
+    auto addRing = [&](const physics::BodyState& node, const std::vector<Vector2r>& crosssection) {
         for (const auto& p : crosssection) {
-            const Vector3r local(0, p.x(), p.y());
-            vertices.emplace_back(transform::point(local, node, inertial));
-            velocities.emplace_back(transform::linearVelocity(Vector3r::Zero(), local, node, inertial));
+            const Vector3r B_r_CP(0, p.x(), p.y());
+            vertices.emplace_back(node.pose().bodyPointToInertial(B_r_CP));
+            velocities.emplace_back(node.pointVelocity(B_r_CP, physics::Basis::Inertial));
         }
     };
 
-    addRing(stateA, hull.polygonA);
-    addRing(stateB, hull.polygonB);
+    addRing(physics::readBodyState(reg, hull.right), hull.polygonRight);
+    addRing(physics::readBodyState(reg, hull.left), hull.polygonLeft);
 
     out.triangles = misc::ConvexHull3D::compute(vertices);
     out.vertices = std::move(vertices);

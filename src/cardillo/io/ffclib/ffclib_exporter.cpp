@@ -63,7 +63,7 @@ void Exporter::afterSolve(physics::DynamicsAssembler& dyn, const VectorXr& u, re
     rec.info.description =
         "CardilloCxx " + std::string(CARDILLO_GIT_DESCRIBE) + ", one step of the Moreau-theta scheme: scene " + scene + ", step " + std::to_string(m_step) + " (t = " + sci(t) + " s, h = " + sci(dt) +
         " s, theta = " + sci(theta) + "). Solution: " + solver.name() + " (" + law + " law, " + std::to_string(iterations) + " iterations, natural map " + sci(check.contact) +
-        " m/s); guess 1: its warm start (v_n, percussions of the previous step). SI units; rigid bodies (v, omega) with omega in " + "the body frame; r and lambda are percussions (N s).";
+        " m/s); guess 1: its warm start (v_n, percussions of the previous step). SI units; rigid bodies (v, omega) with omega in " + "the body basis; r and lambda are percussions (N s).";
 
     char name[64];
     std::snprintf(name, sizeof name, "_%06lld.hdf5", static_cast<long long>(m_step));
