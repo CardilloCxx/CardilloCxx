@@ -18,7 +18,7 @@ class ThreeDPrinterScene : public SceneBase {
    public:
     const char* sceneName() const override { return "3DPrinter"; }
 
-    void populate(physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         using namespace cardillo;
 
         m_motor_constraints.clear();
@@ -95,34 +95,23 @@ class ThreeDPrinterScene : public SceneBase {
             const Quaternion4r qx(Eigen::AngleAxis<real_t>(degToRad(o.rxDeg), Vector3r::UnitX()));
             const Quaternion4r qy(Eigen::AngleAxis<real_t>(degToRad(o.ryDeg), Vector3r::UnitY()));
             const Quaternion4r qz(Eigen::AngleAxis<real_t>(degToRad(o.rzDeg), Vector3r::UnitZ()));
-            physics::Pose pose(Vector3r(o.x, o.y, o.z), qz * qy * qx);
+            Pose pose(Vector3r(o.x, o.y, o.z), qz * qy * qx);
 
             if (applyX180) {
                 const Quaternion4r qRotX180(Eigen::AngleAxis<real_t>((real_t)M_PI, Vector3r::UnitX()));
-                pose = physics::Pose(rotX180Pos(pose.position()), qRotX180 * pose.quaternion());
+                pose = Pose(rotX180Pos(pose.position()), qRotX180 * pose.quaternion());
             }
-            const physics::BodyState rs(pose);
+            const BodyState rs = BodyState().pose(pose);
+            const RigidProps props = RigidProps().density(o.density).friction((real_t)0.7);
 
             if (o.isPin) {
                 const real_t radius = ((real_t)0.5) * (o.sx + o.sy);
                 rByName[finalName] = radius;
-                const physics::CylinderShape shape(radius, o.sz);
-                if (o.isStatic) {
-                    eByName[finalName] = engine.addStaticBody(shape, rs);
-                } else {
-                    physics::RigidProps props = physics::RigidProps::withDensity(o.density);
-                    props.friction = (real_t)0.7;
-                    eByName[finalName] = engine.addRigidBody(shape, rs, props);
-                }
+                const CylinderShape shape(radius, o.sz);
+                eByName[finalName] = o.isStatic ? engine.addStaticBody(shape, rs) : engine.addRigidBody(shape, rs, props);
             } else {
-                const physics::CubeShape shape(Vector3r(o.sx, o.sy, o.sz));
-                if (o.isStatic) {
-                    eByName[finalName] = engine.addStaticBody(shape, rs);
-                } else {
-                    physics::RigidProps props = physics::RigidProps::withDensity(o.density);
-                    props.friction = (real_t)0.7;
-                    eByName[finalName] = engine.addRigidBody(shape, rs, props);
-                }
+                const CubeShape shape(Vector3r(o.sx, o.sy, o.sz));
+                eByName[finalName] = o.isStatic ? engine.addStaticBody(shape, rs) : engine.addRigidBody(shape, rs, props);
             }
 
             pByName[finalName] = pose.position();
@@ -172,9 +161,9 @@ class ThreeDPrinterScene : public SceneBase {
         const Vector3r freeX((real_t)0.0, inf, inf);
         const Vector3r freeY(inf, (real_t)0.0, inf);
 
-        engine.addTranslationRotationConstraint(getE("MovingBeam"), getE("BeamLeft"), physics::JointFrame(getE("MovingBeam")), freeX, Vector3r::Zero(), lockRot, Vector3r::Zero());
-        engine.addTranslationRotationConstraint(getE("Gantry"), getE("MovingBeam"), physics::JointFrame(getE("Gantry")), freeY, Vector3r::Zero(), lockRot, Vector3r::Zero());
-        engine.addRigidConstraint(getE("BeamLeft"), getE("BeamRight"));
+        engine.addJoint(getE("MovingBeam"), getE("BeamLeft"), JointFrame(getE("MovingBeam")), JointParams().translationStiffness(freeX).rotationStiffness(lockRot));
+        engine.addJoint(getE("Gantry"), getE("MovingBeam"), JointFrame(getE("Gantry")), JointParams().translationStiffness(freeY).rotationStiffness(lockRot));
+        engine.addFixed(getE("BeamLeft"), getE("BeamRight"));
 
         auto attachAssembly = [&](const AssemblyNames& a, bool flippedX180) {
             const std::array<std::array<std::string, 2>, 10> rigidPairs = {{
@@ -189,9 +178,9 @@ class ThreeDPrinterScene : public SceneBase {
                 {{a.backPinL001, a.backPinL}},
                 {{a.backPinL002, a.backPinL}},
             }};
-            for (const auto& p : rigidPairs) engine.addRigidConstraint(getE(p[0]), getE(p[1]));
+            for (const auto& p : rigidPairs) engine.addFixed(getE(p[0]), getE(p[1]));
 
-            m_motor_constraints.push_back(engine.addRigidConstraint(getE(a.motorPin), getE(a.motor)));
+            m_motor_constraints.push_back(engine.addFixed(getE(a.motorPin), getE(a.motor)));
 
             auto beamByY = [&](const std::string& pinName) {
                 const bool inertialLeft = pByName.at(pinName).y() >= (real_t)0.0;
@@ -200,12 +189,12 @@ class ThreeDPrinterScene : public SceneBase {
                 return inertialLeft ? std::string("BeamRight") : std::string("BeamLeft");
             };
 
-            engine.addHingeConstraint(getE(a.backPinR), getE(beamByY(a.backPinR)), physics::JointFrame::fromAxis(Vector3r::Zero(), Vector3r::UnitZ(), getE(a.backPinR)));
-            engine.addHingeConstraint(getE(a.backPinL), getE(beamByY(a.backPinL)), physics::JointFrame::fromAxis(Vector3r::Zero(), Vector3r::UnitZ(), getE(a.backPinL)));
-            engine.addHingeConstraint(getE(a.middlePinL), getE("MovingBeam"), physics::JointFrame::fromAxis(Vector3r::Zero(), Vector3r::UnitZ(), getE(a.middlePinL)));
-            engine.addHingeConstraint(getE(a.middlePinR), getE("MovingBeam"), physics::JointFrame::fromAxis(Vector3r::Zero(), Vector3r::UnitZ(), getE(a.middlePinR)));
+            engine.addHinge(getE(a.backPinR), getE(beamByY(a.backPinR)), JointFrame::fromAxis(Vector3r::Zero(), Vector3r::UnitZ(), getE(a.backPinR)));
+            engine.addHinge(getE(a.backPinL), getE(beamByY(a.backPinL)), JointFrame::fromAxis(Vector3r::Zero(), Vector3r::UnitZ(), getE(a.backPinL)));
+            engine.addHinge(getE(a.middlePinL), getE("MovingBeam"), JointFrame::fromAxis(Vector3r::Zero(), Vector3r::UnitZ(), getE(a.middlePinL)));
+            engine.addHinge(getE(a.middlePinR), getE("MovingBeam"), JointFrame::fromAxis(Vector3r::Zero(), Vector3r::UnitZ(), getE(a.middlePinR)));
 
-            engine.addRigidConstraint(getE(a.motor), getE(beamByY(a.motor)));
+            engine.addFixed(getE(a.motor), getE(beamByY(a.motor)));
 
             const real_t beltZ = ((real_t)0.5) * (pByName.at(a.motorPin001).z() + pByName.at(a.motorPin002).z());
             const Vector3r cMotor = pByName.at(a.motorPin);
@@ -288,33 +277,30 @@ class ThreeDPrinterScene : public SceneBase {
             addArc(cMidLB, (real_t)M_PI_2, (real_t)M_PI_2, true);
             addAxisAligned(midLBottom, gantryLeftAnchor, false);
 
-            const auto beltSection = physics::BeamCrossSection::rectangular((real_t)0.0005, (real_t)0.01);
+            const auto beltSection = BeamCrossSection::rectangular((real_t)0.0005, (real_t)0.01);
             // Small axial pretension only (0.17 %): the axial stiffness is scaled to EA = 5e9 N, so a
             // realistic belt tension of some 10 N would be a strain of order 1e-9, and already this
             // pretension is about 8.5e6 N. Strains of a few percent make the position-level force law
             // diverge in the first steps.
-            physics::BeamSpringParams beltSprings = physics::BeamSpringParams::fromMaterial((real_t)1.0e9, (real_t)0.30, 1e6, (real_t)4000, (real_t)0.4, (real_t)0.4, (real_t)0.5)
-                                                           .relaxedInStraightConfiguration()
-                                                           .withAxialPretension((real_t)1.7e-3);
-            const physics::RigidProps beltProps = physics::RigidProps::withDensity((real_t)1100.0);
-            const physics::BodyState beltStateDefaults;
+            const BeamSprings beltSprings = BeamSprings::fromMaterial((real_t)1.0e9, (real_t)0.30)
+                                                .axialScale((real_t)1e6)
+                                                .shearScale((real_t)4000)
+                                                .torsionScale((real_t)0.4)
+                                                .bendingScale((real_t)0.4, (real_t)0.5)
+                                                .relaxedInStraightConfiguration()
+                                                .withAxialPretension((real_t)1.7e-3);
 
-            auto beltEnds = engine.createBeams(beltSegs, beltSection, beltSprings, beltStateDefaults, beltProps, (size_t)1040, physics::BeamColliderMode::InterSegmentHull);
-            if (beltEnds.first != entt::null) {
-                engine.addRigidConstraint(beltEnds.first, getE("Gantry"));
-                engine.disableCollisionBetween(beltEnds.first, getE("Gantry"));
-            }
-            if (beltEnds.second != entt::null) {
-                engine.addRigidConstraint(beltEnds.second, getE("Gantry"));
-                engine.disableCollisionBetween(beltEnds.second, getE("Gantry"));
-            }
+            const BeamEnds beltEnds =
+                engine.createBeams(beltSegs, BeamDesc(beltSection).springs(beltSprings).segments(1040).props(RigidProps().density((real_t)1100.0)).hullCollider());
+            if (beltEnds.root != entt::null) engine.addFixed(beltEnds.root, getE("Gantry"), FixedParams().noCollision());
+            if (beltEnds.tip != entt::null) engine.addFixed(beltEnds.tip, getE("Gantry"), FixedParams().noCollision());
         };
 
         attachAssembly(makeAssembly(""), false);
         attachAssembly(makeAssembly("_X180"), true);
 
         // Fix the printer frame in the inertial frame so that it does not fall.
-        engine.addRigidConstraint(getE("BeamLeft"));
+        engine.addFixed(getE("BeamLeft"));
 
         // Collision disable between all created parts.
         std::vector<std::string> allNames;
@@ -322,14 +308,14 @@ class ThreeDPrinterScene : public SceneBase {
         for (const auto& kv : eByName) allNames.push_back(kv.first);
         for (size_t i = 0; i < allNames.size(); ++i) {
             for (size_t j = i + 1; j < allNames.size(); ++j) {
-                engine.disableCollisionBetween(getE(allNames[i]), getE(allNames[j]));
+                engine.disableCollision(getE(allNames[i]), getE(allNames[j]));
             }
         }
 
         engine.track(getE("Gantry"), "Gantry");
     }
 
-    void updateScene(physics::PhysicsEngine& engine, real_t t) override {
+    void updateScene(PhysicsEngine& engine, real_t t) override {
         auto right_motor = m_motor_constraints[0];
         auto left_motor = m_motor_constraints[1];
 
@@ -340,10 +326,10 @@ class ThreeDPrinterScene : public SceneBase {
         real_t targetR = vx + vy;
         real_t targetL = -vy + vx;
 
-        engine.setConstraintAngularVelocity(right_motor, Vector3r(0, 0, targetR));
-        engine.setConstraintAngularVelocity(left_motor, Vector3r(0, 0, targetL));
+        engine.setJointAngularVelocity(right_motor, Vector3r(0, 0, targetR));
+        engine.setJointAngularVelocity(left_motor, Vector3r(0, 0, targetL));
     }
 
    private:
-    std::vector<index_t> m_motor_constraints;
+    std::vector<JointId> m_motor_constraints;
 };

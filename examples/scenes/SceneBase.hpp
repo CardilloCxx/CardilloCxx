@@ -4,6 +4,7 @@
 #include <cardillo/misc/types.hpp>
 
 using cardillo::real_t;
+using namespace cardillo::physics;
 
 // Abstract base for example scenes. Derive and implement `populate` which
 // receives an already-constructed PhysicsEngine to add obstacles and bodies to.
@@ -16,9 +17,9 @@ public:
     virtual const char* sceneName() const = 0;
 
     // Populate the provided physics engine (add obstacles, bodies, etc.).
-    virtual void populate(cardillo::physics::PhysicsEngine& /*engine*/) {}
+    virtual void populate(PhysicsEngine& /*engine*/) {}
 
     // Optional per-step scene update, called once before each simulation step with the time t at
     // the beginning of the step. Default is no-op. The step size is engine.timeStep().
-    virtual void updateScene(cardillo::physics::PhysicsEngine& /*engine*/, real_t /*t*/) {}
+    virtual void updateScene(PhysicsEngine& /*engine*/, real_t /*t*/) {}
 };

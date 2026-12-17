@@ -85,7 +85,7 @@ private:
     }
 
 public:
-    void populate(cardillo::physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         using namespace cardillo;
 
         engine.setGravity(Vector3r(0, 0, -9.81));
@@ -97,16 +97,16 @@ public:
         const real_t cz = m_containerDims.z() * 0.5;
         const Vector3r center(0.0, 0.0, m_dropHeight + cz);
 
-        engine.addStaticBody(physics::CubeShape(Vector3r(cx + wallThickness, cy + wallThickness, halfThick)),
-            physics::BodyState(physics::Pose(center + Vector3r(0.0, 0.0, -cz - halfThick))));
-        engine.addStaticBody(physics::CubeShape(Vector3r(halfThick, cy + wallThickness, cz)),
-            physics::BodyState(physics::Pose(center + Vector3r(-cx - halfThick, 0.0, 0.0))));
-        engine.addStaticBody(physics::CubeShape(Vector3r(halfThick, cy + wallThickness, cz)),
-            physics::BodyState(physics::Pose(center + Vector3r(cx + halfThick, 0.0, 0.0))));
-        engine.addStaticBody(physics::CubeShape(Vector3r(cx, halfThick, cz)),
-            physics::BodyState(physics::Pose(center + Vector3r(0.0, -cy - halfThick, 0.0))));
-        engine.addStaticBody(physics::CubeShape(Vector3r(cx, halfThick, cz)),
-            physics::BodyState(physics::Pose(center + Vector3r(0.0, cy + halfThick, 0.0))));
+        engine.addStaticBody(CubeShape(Vector3r(cx + wallThickness, cy + wallThickness, halfThick)),
+            BodyState().position(center + Vector3r(0.0, 0.0, -cz - halfThick)));
+        engine.addStaticBody(CubeShape(Vector3r(halfThick, cy + wallThickness, cz)),
+            BodyState().position(center + Vector3r(-cx - halfThick, 0.0, 0.0)));
+        engine.addStaticBody(CubeShape(Vector3r(halfThick, cy + wallThickness, cz)),
+            BodyState().position(center + Vector3r(cx + halfThick, 0.0, 0.0)));
+        engine.addStaticBody(CubeShape(Vector3r(cx, halfThick, cz)),
+            BodyState().position(center + Vector3r(0.0, -cy - halfThick, 0.0)));
+        engine.addStaticBody(CubeShape(Vector3r(cx, halfThick, cz)),
+            BodyState().position(center + Vector3r(0.0, cy + halfThick, 0.0)));
 
         // Coil of bead centers inside the container, resting on its floor (top face at m_dropHeight). Turns
         // and layers are 2 r + clearance apart; the outermost turn keeps the clearance to the walls.
@@ -139,9 +139,9 @@ public:
             }
         }
 
-        physics::SphereShape sphereShape(m_capRadius);
+        SphereShape sphereShape(m_capRadius);
 
-        physics::RigidProps capProps = physics::RigidProps::withDensity(8000.0);
+        const RigidProps capProps = RigidProps().density(8000.0);
 
         // All bead centers lie on the path. Bead i+1 sits at the distance link + halfLength from the top
         // attachment point of bead i, with its axis pointing from that point to its center, so every link
@@ -153,7 +153,7 @@ public:
         Vector3r dir = (path(nextTheta(path, beadTheta, beadCenter, halfLength, rhoOut)) - beadCenter).normalized();
         while (true) {
             const Quaternion4r q_IB = Eigen::Quaternion<real_t>::FromTwoVectors(Vector3r::UnitZ(), dir);
-            m_chainEntities.push_back(engine.addRigidBody(sphereShape, physics::BodyState(physics::Pose(beadCenter, q_IB)), capProps));
+            m_chainEntities.push_back(engine.addRigidBody(sphereShape, BodyState().position(beadCenter).orientation(q_IB), capProps));
 
             const Vector3r top = beadCenter + halfLength * dir;
             beadTheta = nextTheta(path, beadTheta, top, m_distanceBetweenCaps + halfLength, rhoOut);
@@ -170,11 +170,11 @@ public:
         const Vector3r localBottom(0.0, 0.0, -halfLength);
 
         for (size_t i = 1; i < m_chainEntities.size(); ++i) {
-            engine.addLinearDistanceConstraint(m_chainEntities[i - 1], m_chainEntities[i], localTop, localBottom, std::numeric_limits<real_t>::infinity(), 0.0, m_distanceBetweenCaps);
+            engine.addDistance(m_chainEntities[i - 1], m_chainEntities[i], DistanceParams().at1(localTop).at2(localBottom).length(m_distanceBetweenCaps));
         }
     }
 
-    void updateScene(cardillo::physics::PhysicsEngine& engine, real_t t) override {
+    void updateScene(PhysicsEngine& engine, real_t t) override {
 
         if (t >= m_settlingTime && !m_yeeted && !m_chainEntities.empty()) {
             m_yeeted = true;
@@ -197,7 +197,7 @@ public:
                 Vector3r dir = m_yeetHorizontalDir.normalized() * std::cos(angleRad) + Vector3r::UnitZ() * std::sin(angleRad);
 
                 auto endCapsule = m_chainEntities.back();
-                engine.applyForce(endCapsule, dir * (m_yeetForceMag * envelope), physics::Basis::Inertial);
+                engine.applyForce(endCapsule, dir * (m_yeetForceMag * envelope), Basis::Inertial);
             }
         }
     }

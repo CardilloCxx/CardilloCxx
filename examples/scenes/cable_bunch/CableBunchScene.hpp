@@ -16,7 +16,7 @@ class CableBunchScene : public SceneBase {
     CableBunchScene() = default;
     ~CableBunchScene() = default;
 
-    void populate(physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         using namespace cardillo;
         using namespace misc;
 
@@ -34,13 +34,9 @@ class CableBunchScene : public SceneBase {
         const real_t nu = (real_t)0.30;
         const real_t rho = (real_t)1500.0;
 
-        const auto section = physics::BeamCrossSection::round(r_cable);
-        auto springs = physics::BeamSpringParams::fromMaterial(E, nu);
-        springs.setDampingFromFactor((real_t)1.0);
-        physics::RigidProps props = physics::RigidProps::withDensity(rho);
-        physics::BodyState stateDefaults;
-
+        const auto section = BeamCrossSection::round(r_cable);
         const size_t segments = 50;
+        const BeamDesc cableDesc = BeamDesc(section).springs(BeamSprings::fromMaterial(E, nu).damping((real_t)1.0)).segments(segments).props(RigidProps().density(rho));
 
         // Bunch setup
         const int numCables = 6;
@@ -68,28 +64,23 @@ class CableBunchScene : public SceneBase {
         }
 
         // Invisible tiny anchor used for the trajectory (no visual, no collisions)
-        physics::CubeShape anchorShape(Vector3r((real_t)0.001, (real_t)0.001, (real_t)0.001));
+        CubeShape anchorShape(Vector3r((real_t)0.001, (real_t)0.001, (real_t)0.001));
         Vector3r wallPos = centerPoints.back() + Vector3r(0.02, 0, 0);
 
-        physics::RigidProps anchorProps;
-        anchorProps.mass = (real_t)0.0;  // static/kinematic
-        anchorProps.visual = false;      // do not render
-        anchorProps.collidable = false;  // avoid collisions for the tiny proxy
-        entt::entity anchor = engine.addRigidBody(anchorShape, physics::BodyState(physics::Pose(wallPos)), anchorProps);
+        entt::entity anchor = engine.addStaticBody(anchorShape, BodyState().position(wallPos), RigidProps().invisible().noCollider());
         m_anchor = anchor;  // Save it to apply trajectories later
         m_startPos = wallPos;
 
         // Visible cube representing the bundle that follows the anchor
         const real_t visDiam = (bunchRadius * (real_t)2.0) * (real_t)1.4;
-        physics::CubeShape visShape(Vector3r(visDiam, visDiam, visDiam));
-        physics::RigidProps visProps = physics::RigidProps::withDensity((real_t)100.0);
-        entt::entity visCube = engine.addRigidBody(visShape, physics::BodyState(physics::Pose(centerPoints.front())), visProps);
+        CubeShape visShape(Vector3r(visDiam, visDiam, visDiam));
+        entt::entity visCube = engine.addRigidBody(visShape, BodyState().position(centerPoints.front()), RigidProps().density((real_t)100.0));
 
         // Create physical beams in the engine and attach their ends to the (invisible) anchor
         for (const auto& spl : allSplines) {
-            auto ends = engine.createBeam(spl, section, springs, stateDefaults, props, segments);
-            engine.addRigidConstraint(ends.second, anchor);
-            engine.addRigidConstraint(ends.first, visCube);
+            const BeamEnds ends = engine.createBeam(spl, cableDesc);
+            engine.addFixed(ends.tip, anchor);
+            engine.addFixed(ends.root, visCube);
         }
 
         // Add cable ties (rings with flat rectangular cross section) along the center spline
@@ -98,12 +89,9 @@ class CableBunchScene : public SceneBase {
         // Belt cross section for the zip-ties
         const real_t w_tie = 0.001;  // Radial thickness
         const real_t h_tie = 0.010;  // Logitudinal width
-        const auto tieSection = physics::BeamCrossSection::rectangular(w_tie, h_tie);
-        physics::RigidProps tieProps = physics::RigidProps::withDensity(1000.0);
-
-        auto tieSprings = physics::BeamSpringParams::fromMaterial(1e9, 0.4)
-                              .relaxedInStraightConfiguration()
-                      .withAxialPretension((real_t)0.10);  // Matches the old 0.5 mm shortening per tie segment
+        const auto tieSection = BeamCrossSection::rectangular(w_tie, h_tie);
+        const auto tieSprings = BeamSprings::fromMaterial(1e9, 0.4).relaxedInStraightConfiguration().withAxialPretension((real_t)0.10);  // 0.5 mm shortening per tie segment
+        const BeamDesc tieDesc = BeamDesc(tieSection).springs(tieSprings).segments(20).props(RigidProps().density(1000.0));
 
         for (int i = 1; i < numTies; ++i) {
             real_t alpha = (real_t)i / (real_t)numTies;
@@ -114,31 +102,28 @@ class CableBunchScene : public SceneBase {
             CircleSpline circleSpline(samp.position, bunchRadius * 1.4, samp.tangent, samp.normal);
 
             // Loop = true for creating a continuous ring-belt
-            engine.createBeam(circleSpline, tieSection, tieSprings, stateDefaults, tieProps, 20);
+            engine.createBeam(circleSpline, tieDesc);
         }
 
         // Obstacles (cylinders)
         std::vector<Vector3r> obsPos = {Vector3r(1.5, 0.1, 0.05), Vector3r(2.0, -0.1, 0.05), Vector3r(2.5, 0.1, 0.05)};
         const real_t obsR = 0.05;
         const real_t obsH = 0.2;
-        physics::CylinderShape cylShape(obsR, obsH);
+        CylinderShape cylShape(obsR, obsH);
         for (auto& p : obsPos) {
-            engine.addStaticBody(cylShape, physics::BodyState(physics::Pose(p)));
+            engine.addStaticBody(cylShape, BodyState().position(p));
         }
 
         // Add Floor
-        engine.addStaticBody(physics::CubeShape(Vector3r(10.0, 10.0, 0.05)), physics::BodyState(physics::Pose(Vector3r(0.0, 0.0, -0.05))));
+        engine.addStaticBody(CubeShape(Vector3r(10.0, 10.0, 0.05)), BodyState().position(Vector3r(0.0, 0.0, -0.05)));
 
         // Trajectory spline through the obstacles (visualized by a static, non-collidable beam)
         std::vector<Vector3r> trajPoints = {wallPos, Vector3r(1.5, 0.0, 0.05), Vector3r(2.0, -0.15, 0.05), Vector3r(2.5, 0.15, 0.05), Vector3r(3.0, 0.0, 0.05)};
         CatmullRomSpline trajSpline(trajPoints, false);
 
-        const auto visSection = physics::BeamCrossSection::rectangular((real_t)0.01, (real_t)0.01);
-        auto visSprings = physics::BeamSpringParams::fromMaterial((real_t)1e8, (real_t)0.3);
-        physics::RigidProps visBeamProps;  // default: no mass/density -> static
-        visBeamProps.collidable = false;   // purely visual
-        visBeamProps.visual = true;
-        engine.createBeam(trajSpline, visSection, visSprings, stateDefaults, visBeamProps, 100);
+        const auto visSection = BeamCrossSection::rectangular((real_t)0.01, (real_t)0.01);
+        // no mass or density: static
+        engine.createBeam(trajSpline, BeamDesc(visSection).springs(BeamSprings::fromMaterial((real_t)1e8, (real_t)0.3)).segments(100).props(RigidProps().noCollider()));
 
         // Drive the invisible anchor along the trajectory spline with position only.
         engine.addTrajectory(anchor, trajSpline, (real_t)6.0);

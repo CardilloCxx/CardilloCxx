@@ -18,7 +18,7 @@ public:
     WilberforcePendulumScene() = default;
     ~WilberforcePendulumScene() = default;
 
-    void populate(physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         using namespace cardillo;
         using namespace misc;
 
@@ -39,15 +39,14 @@ public:
         engine.setGravity(Vector3r(0, 0, -9.81)); // no gravity
 
         // Beam cross-section (capsule) used by createBeam
-        const auto section = physics::BeamCrossSection::round(wireDiameter * 0.50);
-        // const auto section = physics::BeamCrossSection::rectangular(wireDiameter * 0.99, wireDiameter * 0.99);
+        const auto section = BeamCrossSection::round(wireDiameter * 0.50);
+        // const auto section = BeamCrossSection::rectangular(wireDiameter * 0.99, wireDiameter * 0.99);
 
         // const real_t axialScale = std::sqrt(G / E) * 1.0;
         // const real_t torsionScale = std::sqrt(E / (2.0 * G));
         const real_t axialScale = 1.0;
         const real_t torsionScale = 1.0;
-        auto springs = physics::BeamSpringParams::fromMaterial(E, nu, axialScale, (real_t)1.0, torsionScale);
-        // springs.setDampingFromFactor(0.001); // set damping factor
+        const auto springs = BeamSprings::fromMaterial(E, nu).axialScale(axialScale).torsionScale(torsionScale);  // .damping(0.001)
 
         const real_t pitch = wireDiameter;
         // Build spring via CompoundSpline (single helix segment now, extensible for future pieces)
@@ -55,14 +54,13 @@ public:
 
         // Build sequence of splines; create beams per spline and connect with rigid constraints.
         std::vector<const misc::SplinePattern*> parts{&helix};
-        auto endpoints = engine.createBeams(parts, section, springs, physics::BodyState{}, 
-                physics::RigidProps::withDensity(density), segments, physics::BeamColliderMode::InterSegmentHull);
-                
-        m_top = endpoints.first;
-        // cube_constraint = engine.addRigidConstraint(m_top);
+        const BeamEnds endpoints = engine.createBeams(parts, BeamDesc(section).springs(springs).segments(segments).props(RigidProps().density(density)).hullCollider());
+
+        m_top = endpoints.root;
+        // cube_constraint = engine.addFixed(m_top);
         engine.makeStatic(m_top);
         // TODO: I think `getPosition` should be named `getPose`
-        // const physics::Pose pose0 = engine.getPose(m_top);
+        // const Pose pose0 = engine.getPose(m_top);
         // Vector3r position0 = pose0.head<3>();
         // Quaternion4r orientation0 = Quaternion4r(pose0.tail<4>().data());
         // engine.addTrajectory(m_top,
@@ -76,14 +74,14 @@ public:
         //                         return pose;
         //                     });
 
-        m_bottom = endpoints.second;
+        m_bottom = endpoints.tip;
 
         real_t tunedMass = 0.5240569245269475;
         // tunedMass *= 1.5;
         tunedMass *= 1.1;
 
-        m_bob = engine.addRigidBody(physics::MeshShape(std::string(CARDILLO_SOURCE_DIR) + "/res/meshes/bob3.obj"), physics::BodyState(physics::Pose(Vector3r(0, 0, -0.025 - static_cast<real_t>(turns) * pitch - wireDiameter)), Vector3r(0, 0, 0)),
-                                    physics::RigidProps(tunedMass));
+        m_bob = engine.addRigidBody(MeshShape(std::string(CARDILLO_SOURCE_DIR) + "/res/meshes/bob3.obj"), BodyState().position(Vector3r(0, 0, -0.025 - static_cast<real_t>(turns) * pitch - wireDiameter)),
+                                    RigidProps().mass(tunedMass));
 
         // working:
         // Bob inertia diag: Ixx = 0.000105331, Iyy = 0.000124083, Izz = 0.000124083
@@ -108,12 +106,10 @@ public:
 
         // Constraint the bob to only allow vertical and torsional motion
         // const real_t inf = std::numeric_limits<real_t>::infinity();
-        // engine.addTranslationRotationConstraint(m_bob, m_top, physics::JointFrame{},
-        //     Vector3r(inf, inf, 0), Vector3r::Zero(),
-        //     Vector3r(inf, inf, 0), Vector3r::Zero());
+        // engine.addJoint(m_bob, m_top, JointFrame{}, JointParams().translationStiffness(Vector3r(inf, inf, 0)).rotationStiffness(Vector3r(inf, inf, 0)));
 
         // Pin bottom endpoint to bob using a rigid constraint
-        engine.addRigidConstraint(m_bob, m_bottom);
+        engine.addFixed(m_bob, m_bottom);
     }
 
 private:

@@ -16,7 +16,7 @@ public:
     CableScene() = default;
     ~CableScene() = default;
 
-    void populate(physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         using namespace cardillo;
         using namespace misc;
 
@@ -24,13 +24,9 @@ public:
         engine.setGravity(Vector3r(0,  0, -9.81));
 
         // Add a ground plane somewhat below the jack to catch the longer cable
-        physics::CubeShape groundShape(Vector3r(10.0, 10.0, 0.1));
-        engine.addStaticBody(groundShape, physics::BodyState(physics::Pose(Vector3r(0.0, 0.0, -0.5))));
+        engine.addStaticBody(CubeShape(Vector3r(10.0, 10.0, 0.1)), BodyState().position(Vector3r(0.0, 0.0, -0.5)));
 
-        physics::MeshShape jackShape(std::string(CARDILLO_SOURCE_DIR) + "/res/meshes/ethernet_jack.obj");
-        jackShape.use_bbox_collider = true;
-
-        engine.addStaticBody(jackShape, physics::BodyState(physics::Pose(Vector3r::Zero())));
+        engine.addStaticBody(MeshShape(std::string(CARDILLO_SOURCE_DIR) + "/res/meshes/ethernet_jack.obj").boundingBoxCollider(), BodyState());
 
         Vector3r loosePortPos(-0.3, -0.5, 0.0);
         Vector3r initialPlugPos(-0.6, 0.0, 0.0);
@@ -46,18 +42,13 @@ public:
         CatmullRomSpline cableSpline(cablePoints, false);
 
         // --------------------------------------------------------
-        physics::MeshShape plugShape(std::string(CARDILLO_SOURCE_DIR) + "/res/meshes/ethernet_plug.obj");
-        plugShape.use_bbox_collider = true;
+        const MeshShape plugShape = MeshShape(std::string(CARDILLO_SOURCE_DIR) + "/res/meshes/ethernet_plug.obj").boundingBoxCollider();
 
-        physics::RigidProps movingPlugProps;
-        movingPlugProps.mass = (real_t)0.0; 
-        movingPlugProps.collidable = false; 
-        
         SplineSample cableEndSample = cableSpline.sample(1.0);
         
         // The cable enters from -Z in untransformed space. 
         Quaternion4r initialPlugRot = Eigen::Quaternion<real_t>::FromTwoVectors(-Vector3r::UnitX(), -cableEndSample.tangent);
-        entt::entity movingPlug = engine.addRigidBody(plugShape, physics::BodyState(physics::Pose(initialPlugPos, initialPlugRot)), movingPlugProps);
+        entt::entity movingPlug = engine.addStaticBody(plugShape, BodyState().position(initialPlugPos).orientation(initialPlugRot), RigidProps().noCollider());
 
         // Define the insertion trajectory via a spline
         std::vector<Vector3r> trajPoints = {
@@ -82,34 +73,25 @@ public:
         };
         engine.addTrajectory(movingPlug, poseFunc);
 
-        physics::RigidProps loosePortProps = physics::RigidProps::withDensity((real_t)500.0);
-        
+
         // Sample the beginning of the cable spline (alpha = 0.0
         SplineSample cableStartSample = cableSpline.sample(0.0);
         
         // At the start of the spline, the cable runs in the +tangent direction.
         Quaternion4r looseRot = Eigen::Quaternion<real_t>::FromTwoVectors(-Vector3r::UnitX(), cableStartSample.tangent);
-        entt::entity loosePort = engine.addRigidBody(plugShape, physics::BodyState(physics::Pose(loosePortPos, looseRot)), loosePortProps);
+        entt::entity loosePort = engine.addRigidBody(plugShape, BodyState().position(loosePortPos).orientation(looseRot), RigidProps().density((real_t)500.0));
 
         const real_t r_cable = (real_t)0.003;
-        const auto cableSection = physics::BeamCrossSection::round(r_cable);
-        auto cableSprings = physics::BeamSpringParams::fromMaterial((real_t)5e7, (real_t)0.4);
-        cableSprings.setDampingFromFactor((real_t)1.0);
-        cableSprings.relaxedInStraightConfiguration();
-        
-        physics::RigidProps cableProps = physics::RigidProps::withDensity((real_t)1200.0);
-        physics::BodyState stateDefaults;
+        const auto cableSection = BeamCrossSection::round(r_cable);
+        const auto cableSprings = BeamSprings::fromMaterial((real_t)5e7, (real_t)0.4).damping((real_t)1.0).relaxedInStraightConfiguration();
 
         const size_t cableSegments = 320;
-        auto cableEnds = engine.createBeam(cableSpline, cableSection, cableSprings, stateDefaults, cableProps, cableSegments,
-            physics::BeamColliderMode::InterSegmentHull);
+        const BeamEnds cableEnds = engine.createBeam(cableSpline, BeamDesc(cableSection).springs(cableSprings).segments(cableSegments).props(RigidProps().density((real_t)1200.0)).hullCollider());
         
         // First end attached to the loose dynamic port
-        engine.addRigidConstraint(cableEnds.first, loosePort);
-        // Second end attached to the moving, trajectory-driven plug
-        engine.addRigidConstraint(cableEnds.second, movingPlug);
         // The end nodes lie at the cable ends, inside the bodies they are attached to.
-        engine.disableCollisionBetween(cableEnds.first, loosePort);
-        engine.disableCollisionBetween(cableEnds.second, movingPlug);
+        engine.addFixed(cableEnds.root, loosePort, FixedParams().noCollision());
+        // Second end attached to the moving, trajectory-driven plug
+        engine.addFixed(cableEnds.tip, movingPlug, FixedParams().noCollision());
     }
 };

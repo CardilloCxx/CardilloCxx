@@ -96,17 +96,16 @@ int main() {
         const TestPose a0{randomVector(rng), randomQuaternion(rng)};
         const TestPose b0{a0.r + randomVector(rng, 0.5), randomQuaternion(rng)};
         RigidProps props;
-        props.mass = 1.0;
-        const auto A = engine.addRigidBody(CubeShape(Vector3r(0.1, 0.2, 0.3)), BodyState{Pose(a0.r, a0.q)}, props);
-        const auto B = engine.addRigidBody(CubeShape(Vector3r(0.3, 0.1, 0.2)), BodyState{Pose(b0.r, b0.q)}, props);
+        props.mass(1.0);
+        const auto A = engine.addRigidBody(CubeShape(Vector3r(0.1, 0.2, 0.3)), BodyState().position(a0.r).orientation(a0.q), props);
+        const auto B = engine.addRigidBody(CubeShape(Vector3r(0.3, 0.1, 0.2)), BodyState().position(b0.r).orientation(b0.q), props);
         setPose(reg, A, a0);
         setPose(reg, B, b0);
 
         const Vector3r jointPos = 0.5 * (a0.r + b0.r) + randomVector(rng, 0.1);
         const Vector3r axis = randomVector(rng).normalized();
-        const size_t idx = engine.addTranslationRotationConstraint(A, B, physics::JointFrame::fromAxis(jointPos, axis), Vector3r::Constant(INFINITY), Vector3r::Zero(),
-                                                                   Vector3r::Constant(INFINITY), Vector3r::Zero());
-        auto& c = *engine.world().constraintPatterns()[idx];
+        const JointId idx = engine.addJoint(A, B, physics::JointFrame::fromAxis(jointPos, axis), JointParams().rotationStiffness(Vector3r::Constant(INFINITY)));
+        auto& c = *engine.world().constraintPatterns()[idx.index];
 
         // 1) Zero error in the reference configuration.
         const VectorXr g0 = c.getConstraint().positionError;

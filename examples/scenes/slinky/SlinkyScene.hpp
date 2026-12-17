@@ -13,7 +13,7 @@ public:
     SlinkyScene() = default;
     ~SlinkyScene() = default;
 
-    void populate(physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         using namespace cardillo;
         using namespace misc;
         // Build staircase as static cubes
@@ -30,9 +30,9 @@ public:
             real_t x = stairOrigin.x() + (real_t)i * run;
             Vector3r halfExtents(run * (real_t)0.5, width * (real_t)0.5, thickness * (real_t)0.5);
             Vector3r pos(x + halfExtents.x(), 0, z - thickness * (real_t)0.5);
-            top_step = engine.addStaticBody(physics::CubeShape(halfExtents), physics::BodyState(physics::Pose(pos)));
-            // engine.addStaticBody(physics::SphereShape(thickness * (real_t)0.9), physics::BodyState(physics::Pose(pos + Vector3r(0, 0, halfExtents.z()))));
-            engine.addStaticBody(physics::ConeShape(thickness * 0.9, thickness * 1.5), physics::BodyState(physics::Pose(pos + Vector3r(0, 0, thickness * 0.75 + halfExtents.z()))));
+            top_step = engine.addStaticBody(CubeShape(halfExtents), BodyState().position(pos));
+            // engine.addStaticBody(SphereShape(thickness * (real_t)0.9), BodyState().position(pos + Vector3r(0, 0, halfExtents.z())));
+            engine.addStaticBody(ConeShape(thickness * 0.9, thickness * 1.5), BodyState().position(pos + Vector3r(0, 0, thickness * 0.75 + halfExtents.z())));
         }
 
         // Slinky parameters (plastic-like)
@@ -44,10 +44,9 @@ public:
         const real_t density = (real_t)700;   // plastic density kg/m^3
         const real_t E = (real_t)1e9;         // lower Young's modulus for plastic 1e9, 5e9 for metal
         const real_t nu = (real_t)0.35;
-        const auto section = physics::BeamCrossSection::rectangular(pitch*2, pitch*0.99);
+        const auto section = BeamCrossSection::rectangular(pitch*2, pitch*0.99);
         
-        auto springs = physics::BeamSpringParams::fromMaterial(E, nu);
-        springs.setDampingFromFactor(0.00);
+        const auto springs = BeamSprings::fromMaterial(E, nu);
 
         // Place the spring centered over the top step tread and build a helix
         const real_t topZ = stairOrigin.z() + (real_t)(steps - 1) * rise;
@@ -57,25 +56,23 @@ public:
         misc::HelixSpline helix(Vector3r::Zero(), Vector3r::UnitZ(), radius, pitch, (real_t)turns, Vector3r::UnitX());
 
         std::cout << "Creating slinky with " << segments << " segments, " << turns << " turns, pitch " << pitch << ", radius " << radius << "\n";
-        const physics::BodyState stateDefaults = engine.stateRelativeTo(top_step, physics::Pose(Vector3r(0.0, 0.0, thickness * 0.5 + pitch * 0.5)));
-        physics::RigidProps props = physics::RigidProps::withDensity(density);
-        auto ends = engine.createBeam(helix, section, springs, stateDefaults, props, segments, physics::BeamColliderMode::InterSegmentHull);
-        m_slinky_end_entity = ends.second;
-    
-        // m_guide_entity = engine.addRigidBody(physics::SphereShape(radius * (real_t)0.001), 
-        //                                   physics::BodyState(physics::Pose(ends.second)), 
-        //                                   physics::RigidProps(1e10));
+        // the helix stands on the top step
+        const BodyState state = BodyState().relativeTo(top_step).position(Vector3r(0.0, 0.0, thickness * 0.5 + pitch * 0.5));
+        const BeamEnds ends = engine.createBeam(helix, BeamDesc(section).springs(springs).segments(segments).state(state).props(RigidProps().density(density)).hullCollider());
+        m_slinky_end_entity = ends.tip;
 
-        // engine.setLinearVelocity(ends.second, Vector3r((real_t)-5.0, (real_t)0.0, (real_t)5.0));
-        // engine.addRigidConstraint(m_guide_entity,  ends.second);
-        // engine.disableCollisionBetween(m_guide_entity, ends.first);
+        // m_guide_entity = engine.addRigidBody(SphereShape(radius * (real_t)0.001), BodyState().pose(engine.getPose(ends.tip)), RigidProps().mass(1e10));
+
+        // engine.setLinearVelocity(ends.tip, Vector3r((real_t)-5.0, (real_t)0.0, (real_t)5.0));
+        // engine.addFixed(m_guide_entity, ends.tip);
+        // engine.disableCollision(m_guide_entity, ends.root);
     
     }
 
-    void updateScene(physics::PhysicsEngine& engine, real_t t) override {
-        if (t < 0.28) engine.applyMoment(m_slinky_end_entity, Vector3r(0.0, -0.015, 0.0), physics::Basis::Inertial);
+    void updateScene(PhysicsEngine& engine, real_t t) override {
+        if (t < 0.28) engine.applyMoment(m_slinky_end_entity, Vector3r(0.0, -0.015, 0.0), Basis::Inertial);
 //         engine.setAngularVelocity(m_guide_entity, Vector3r(0.0, -0.1, 0.0));
-//         engine.applyForce(m_guide_entity, -engine.gravity() * engine.getMass(m_guide_entity).diagonal(), physics::Basis::Inertial);
+//         engine.applyForce(m_guide_entity, -engine.gravity() * engine.getMass(m_guide_entity).diagonal(), Basis::Inertial);
     }
 
 private: 

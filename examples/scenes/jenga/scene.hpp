@@ -11,13 +11,11 @@ public:
     JengaScene() = default;
     ~JengaScene() override = default;
 
-    void populate(cardillo::physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         using namespace cardillo;
 
     // Ground (static cube via unified API)
-    physics::CubeShape groundShape{Vector3r(15.0, 15.0, 0.5)};
-    physics::BodyState groundState(physics::Pose(Vector3r(0.0, 0.0, -0.5)));
-    engine.addStaticBody(groundShape, groundState);
+        engine.addStaticBody(CubeShape(Vector3r(15.0, 15.0, 0.5)), BodyState().position(Vector3r(0.0, 0.0, -0.5)));
 
         // Build a Jenga tower
         const Vector3r blockHalf((real_t)0.075, (real_t)0.0225, (real_t)0.0125); // example block half extents
@@ -47,10 +45,8 @@ public:
                 const real_t offset = firstOffset + (real_t)i * step;
                 if (alongX) c = Vector3r(baseCenter.x(), baseCenter.y() + offset, z);
                 else c = Vector3r(baseCenter.x() + offset, baseCenter.y(), z);
-                physics::CubeShape blkShape{blockHalf};
-                physics::BodyState blkState(physics::Pose(c, q));
-                physics::RigidProps blkProps; blkProps.mass = std::max((real_t)0.05, density * (real_t)8.0 * blockHalf.x() * blockHalf.y() * blockHalf.z());
-                engine.addRigidBody(blkShape, blkState, blkProps);
+                const real_t blockMass = std::max((real_t)0.05, density * (real_t)8.0 * blockHalf.x() * blockHalf.y() * blockHalf.z());
+                engine.addRigidBody(CubeShape(blockHalf), BodyState().position(c).orientation(q), RigidProps().mass(blockMass));
             }
         }
     }

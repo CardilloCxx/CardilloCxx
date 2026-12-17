@@ -132,7 +132,7 @@ inline real_t ringAlpha(const Vector3r& d) {
 }
 
 // Nodes of the closed beam starting at `root`, in order.
-inline std::vector<entt::entity> beamNodes(physics::PhysicsEngine& engine, entt::entity root) {
+inline std::vector<entt::entity> beamNodes(PhysicsEngine& engine, entt::entity root) {
     std::vector<entt::entity> nodes;
     entt::entity e = root;
     do {
@@ -143,7 +143,7 @@ inline std::vector<entt::entity> beamNodes(physics::PhysicsEngine& engine, entt:
 }
 
 // Node of the closed beam starting at `root` that lies farthest in direction `d`.
-inline entt::entity outermostNode(physics::PhysicsEngine& engine, entt::entity root, const Vector3r& d) {
+inline entt::entity outermostNode(PhysicsEngine& engine, entt::entity root, const Vector3r& d) {
     entt::entity best = root;
     real_t bestDistance = -std::numeric_limits<real_t>::infinity();
     for (const entt::entity e : beamNodes(engine, root)) {

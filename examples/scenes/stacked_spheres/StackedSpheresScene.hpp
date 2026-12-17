@@ -23,21 +23,18 @@ public:
         double normalMass = 1.0;
 
         // Create 4 static cubes as tube walls
-        auto w1 = engine.addStaticBody(CubeShape({wallThickness / 2, tubeDepth / 2, tubeHeight / 2}), BodyState{Pose({-tubeWidth / 2.0 - wallThickness / 2.0, 0, tubeHeight / 2.0})});
-        auto w2 = engine.addStaticBody(CubeShape({wallThickness / 2, tubeDepth / 2, tubeHeight / 2}), BodyState{Pose({tubeWidth / 2.0 + wallThickness / 2.0, 0, tubeHeight / 2.0})});
-        auto w3 = engine.addStaticBody(CubeShape({tubeWidth / 2 + wallThickness, wallThickness / 2, tubeHeight / 2}), BodyState{Pose({0, -tubeDepth / 2.0 - wallThickness / 2.0, tubeHeight / 2.0})});
-        auto w4 = engine.addStaticBody(CubeShape({tubeWidth / 2 + wallThickness, wallThickness / 2, tubeHeight / 2}), BodyState{Pose({0, tubeDepth / 2.0 + wallThickness / 2.0, tubeHeight / 2.0})});
+        auto w1 = engine.addStaticBody(CubeShape({wallThickness / 2, tubeDepth / 2, tubeHeight / 2}), BodyState().position({-tubeWidth / 2.0 - wallThickness / 2.0, 0, tubeHeight / 2.0}));
+        auto w2 = engine.addStaticBody(CubeShape({wallThickness / 2, tubeDepth / 2, tubeHeight / 2}), BodyState().position({tubeWidth / 2.0 + wallThickness / 2.0, 0, tubeHeight / 2.0}));
+        auto w3 = engine.addStaticBody(CubeShape({tubeWidth / 2 + wallThickness, wallThickness / 2, tubeHeight / 2}), BodyState().position({0, -tubeDepth / 2.0 - wallThickness / 2.0, tubeHeight / 2.0}));
+        auto w4 = engine.addStaticBody(CubeShape({tubeWidth / 2 + wallThickness, wallThickness / 2, tubeHeight / 2}), BodyState().position({0, tubeDepth / 2.0 + wallThickness / 2.0, tubeHeight / 2.0}));
 
         // Place bottom cube (replaces bottom sphere)
         double bottomCubeHeight = 6 * sphereRadius;
-        bottomCube = engine.addRigidBody(CubeShape({tubeWidth / 2.0, tubeDepth / 2.0, bottomCubeHeight / 2.0}), BodyState{Pose({0.0, 0.0, bottomCubeHeight / 2.0})}, RigidProps(bottomMass));
+        bottomCube = engine.addRigidBody(CubeShape({tubeWidth / 2.0, tubeDepth / 2.0, bottomCubeHeight / 2.0}), BodyState().position({0.0, 0.0, bottomCubeHeight / 2.0}), RigidProps().mass(bottomMass));
 
-        engine.disableCollisionBetween(bottomCube, w1);
-        engine.disableCollisionBetween(bottomCube, w2);
-        engine.disableCollisionBetween(bottomCube, w3);
-        engine.disableCollisionBetween(bottomCube, w4);
+        for (const entt::entity wall : {w1, w2, w3, w4}) engine.disableCollision(bottomCube, wall);
 
-        // cube_constraint = engine.addRigidConstraint(bottomCube);
+        // cube_constraint = engine.addFixed(bottomCube);
 
         // Vertical velocity amplitude * sin(2 pi f t) and a constant spin of 5 rad/s about the body
         // x-axis, prescribed through the pose.
@@ -52,7 +49,7 @@ public:
         // Stack spheres above the bottom cube
         double z = bottomCubeHeight + sphereRadius;
         for (size_t i = 1; i < nSpheres; ++i) {
-            engine.addRigidBody(SphereShape(sphereRadius), BodyState{Pose({0, i * disturb * 1e-12, z})}, RigidProps(normalMass));
+            engine.addRigidBody(SphereShape(sphereRadius), BodyState().position({0, i * disturb * 1e-12, z}), RigidProps().mass(normalMass));
             z += 2 * sphereRadius + sphereSpacing;
         }
     }

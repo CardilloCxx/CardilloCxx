@@ -1,5 +1,7 @@
 #pragma once
 
+#include <stdexcept>
+
 #include <entt/entt.hpp>
 
 #include "api/physics_types.hpp"
@@ -22,21 +24,20 @@ inline Pose readPose(const entt::registry& reg, entt::entity e) {
 /// Kinematic state of entity @p e: readPose() plus I_v_C from C_LinearVelocity3 and B_omega_IB from
 /// C_AngularVelocity3 (zero if missing).
 inline BodyState readBodyState(const entt::registry& reg, entt::entity e) {
-    BodyState state(readPose(reg, e));
+    BodyState state = BodyState().pose(readPose(reg, e));
     if (e == entt::null || !reg.valid(e)) return state;
-    if (const auto* c = reg.try_get<C_LinearVelocity3>(e)) state.setLinearVelocity(c->value, Basis::Inertial);
-    if (const auto* c = reg.try_get<C_AngularVelocity3>(e)) state.setAngularVelocity(c->value, Basis::Body);
+    if (const auto* c = reg.try_get<C_LinearVelocity3>(e)) state.velocity(c->value, Basis::Inertial);
+    if (const auto* c = reg.try_get<C_AngularVelocity3>(e)) state.angularVelocity(c->value, Basis::Body);
     return state;
 }
 
-/// State of a body that moves rigidly with the body in state @p reference. @p relative is its pose relative
-/// to the reference frame R (center of mass and body basis of the reference): R_r_RC of its center of mass C and
-/// orientation q_RB.
-inline BodyState stateRelativeTo(const BodyState& reference, const Pose& relative) {
-    const Pose pose = reference.pose() * relative;
-    BodyState state(pose, reference.pointVelocity(relative.position(), Basis::Inertial));
-    state.setAngularVelocity(reference.angularVelocity(Basis::Inertial), Basis::Inertial);
-    return state;
+/// Absolute state of @p state: unchanged without a parent, otherwise resolved against the current state of the
+/// parent (see BodyState::relativeTo()). Throws if the parent is not a valid entity.
+inline BodyState resolveBodyState(const entt::registry& reg, const BodyState& state) {
+    if (!state.parent()) return state;
+    const entt::entity parent = *state.parent();
+    if (parent == entt::null || !reg.valid(parent)) throw std::invalid_argument("BodyState::relativeTo: the parent is not a valid entity");
+    return state.resolvedRelativeTo(readBodyState(reg, parent));
 }
 
 /// A body is static if it has no velocity dofs (no dynamics index or physics-object tag): fixed and

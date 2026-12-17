@@ -73,11 +73,11 @@ Run simulateImpl(config::SolverType solver, real_t theta, real_t stiffness) {
     cfg.sim_gravity = spring ? Vector3r::Zero() : Vector3r(0, 0, -9.81);
 
     PhysicsEngine engine(cfg);
-    const auto anchor = engine.addStaticBody(SphereShape(0.01), BodyState{});
+    const auto anchor = engine.addStaticBody(SphereShape(0.01), BodyState());
     const auto mass = engine.addPointMass(1.0, Vector3r(spring ? 1.1 : 1.0, 0, 0), Vector3r::Zero(), 0.01);
-    const size_t idx = engine.addLinearDistanceConstraint(anchor, mass, Vector3r::Zero(), Vector3r::Zero(), stiffness, 0.0, 1.0);
+    const JointId idx = engine.addDistance(anchor, mass, DistanceParams().stiffness(stiffness).length(1.0));
     auto& reg = engine.ecs();
-    auto& constraint = *engine.world().constraintPatterns()[idx];
+    auto& constraint = *engine.world().constraintPatterns()[idx.index];
 
     auto energy = [&]() {
         const Vector3r x = reg.get<C_Position3>(mass).value;

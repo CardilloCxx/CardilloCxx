@@ -3,6 +3,7 @@
 #include "../SceneBase.hpp"
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -15,7 +16,7 @@ class TennisScene : public SceneBase {
    public:
     const char* sceneName() const override { return "tennis"; }
 
-    void populate(physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         using namespace cardillo;
         using namespace misc;
 
@@ -35,37 +36,25 @@ class TennisScene : public SceneBase {
         const Vector3r leftPos((real_t)0.0, -(innerHalfY + frameBar), (real_t)0.0);
         const Vector3r rightPos((real_t)0.0, (innerHalfY + frameBar), (real_t)0.0);
 
-        const physics::RigidProps frameProps = physics::RigidProps::withDensity((real_t)650.0);
-        const entt::entity frameTop = engine.addRigidBody(physics::CubeShape(topBottomHalf), physics::BodyState(physics::Pose(topPos)), frameProps);
-        const entt::entity frameBottom = engine.addRigidBody(physics::CubeShape(topBottomHalf), physics::BodyState(physics::Pose(bottomPos)), frameProps);
-        const entt::entity frameLeft = engine.addRigidBody(physics::CubeShape(sideHalf), physics::BodyState(physics::Pose(leftPos)), frameProps);
-        const entt::entity frameRight = engine.addRigidBody(physics::CubeShape(sideHalf), physics::BodyState(physics::Pose(rightPos)), frameProps);
+        const RigidProps frameProps = RigidProps().density((real_t)650.0);
+        const entt::entity frameTop = engine.addRigidBody(CubeShape(topBottomHalf), BodyState().position(topPos), frameProps);
+        const entt::entity frameBottom = engine.addRigidBody(CubeShape(topBottomHalf), BodyState().position(bottomPos), frameProps);
+        const entt::entity frameLeft = engine.addRigidBody(CubeShape(sideHalf), BodyState().position(leftPos), frameProps);
+        const entt::entity frameRight = engine.addRigidBody(CubeShape(sideHalf), BodyState().position(rightPos), frameProps);
 
         const Vector3r handleHalf((real_t)0.012, (real_t)0.018, (real_t)0.140);
         const Vector3r handlePos((real_t)0.0, (real_t)0.0, -(innerHalfZ + (real_t)2.0 * frameBar + handleHalf.z()));
-        const entt::entity handle = engine.addRigidBody(physics::CubeShape(handleHalf), physics::BodyState(physics::Pose(handlePos)), physics::RigidProps::withDensity((real_t)520.0));
+        const entt::entity handle = engine.addRigidBody(CubeShape(handleHalf), BodyState().position(handlePos), RigidProps().density((real_t)520.0));
 
-        engine.addRigidConstraint(frameTop, handle);
-        engine.addRigidConstraint(frameBottom, handle);
-        engine.addRigidConstraint(frameLeft, handle);
-        engine.addRigidConstraint(frameRight, handle);
+        const std::array<entt::entity, 4> frameBars{frameTop, frameBottom, frameLeft, frameRight};
+        for (size_t i = 0; i < frameBars.size(); ++i) {
+            engine.addFixed(frameBars[i], handle, FixedParams().noCollision());
+            for (size_t j = i + 1; j < frameBars.size(); ++j) engine.disableCollision(frameBars[i], frameBars[j]);
+        }
 
-        engine.disableCollisionBetween(frameTop, frameBottom);
-        engine.disableCollisionBetween(frameTop, frameLeft);
-        engine.disableCollisionBetween(frameTop, frameRight);
-        engine.disableCollisionBetween(frameBottom, frameLeft);
-        engine.disableCollisionBetween(frameBottom, frameRight);
-        engine.disableCollisionBetween(frameLeft, frameRight);
-        engine.disableCollisionBetween(frameTop, handle);
-        engine.disableCollisionBetween(frameBottom, handle);
-        engine.disableCollisionBetween(frameLeft, handle);
-        engine.disableCollisionBetween(frameRight, handle);
-
-        const Vector3r Ktrans((real_t)250000.0, (real_t)250000.0, (real_t)250000.0);
-        const Vector3r Dtrans((real_t)0.0, (real_t)0.0, (real_t)0.0);
-        const Vector3r Krot((real_t)45000.0, (real_t)45000.0, (real_t)45000.0);
-        const Vector3r Drot((real_t)0.0, (real_t)0.0, (real_t)0.0);
-        engine.addTranslationRotationConstraint(handle, entt::null, physics::JointFrame(handle), Ktrans, Dtrans, Krot, Drot);
+        // Elastic grip: the handle is held in the inertial frame by translational and rotational springs
+        engine.addJoint(handle, entt::null, JointFrame(handle),
+                        JointParams().translationStiffness(Vector3r::Constant((real_t)250000.0)).rotationStiffness(Vector3r::Constant((real_t)45000.0)));
 
         // ── String grid ───────────────────────────────────────────────────────
         const int totalMains = 18;
@@ -92,12 +81,14 @@ class TennisScene : public SceneBase {
         std::vector<real_t> crossZ(totalCrosses);
         for (int row = 0; row < totalCrosses; ++row) crossZ[row] = lerp(zMin, zMax, (real_t)row / (real_t)(totalCrosses - 1));
 
-        const auto stringSection = physics::BeamCrossSection::round(stringRadius);
-        physics::BeamSpringParams stringSprings =
-            physics::BeamSpringParams::fromMaterial((real_t)5.0e10, (real_t)0.35, (real_t)1.0, (real_t)1.0, (real_t)1.0, (real_t)1.0, (real_t)1.0, (real_t)0.0005);
-        stringSprings.relaxedInInitialConfiguration().withAxialPretension((real_t)0.0025);  // About 10 um shortening per element
-        const physics::RigidProps stringProps = physics::RigidProps::withDensity((real_t)1200.0);
-        const physics::BodyState stringStateDefaults;
+        const auto stringSection = BeamCrossSection::round(stringRadius);
+        const BeamDesc stringDesc = BeamDesc(stringSection)
+                                        .springs(BeamSprings::fromMaterial((real_t)5.0e10, (real_t)0.35)
+                                                     .damping((real_t)0.0005)
+                                                     .relaxedInInitialConfiguration()
+                                                     .withAxialPretension((real_t)0.0025))  // About 10 um shortening per element
+                                        .segments(64)
+                                        .props(RigidProps().density((real_t)1200.0));
 
         auto buildPolylineBeam = [&](const std::vector<Vector3r>& pts, entt::entity attachA, entt::entity attachB, const std::string& /*tag*/) {
             std::vector<std::unique_ptr<LinearSpline>> ownedParts;
@@ -110,15 +101,9 @@ class TennisScene : public SceneBase {
                 parts.push_back(ownedParts.back().get());
             }
             if (parts.empty()) return;
-            auto ends = engine.createBeams(parts, stringSection, stringSprings, stringStateDefaults, stringProps, (size_t)64);
-            if (ends.first != entt::null) {
-                engine.addRigidConstraint(ends.first, attachA);
-                engine.disableCollisionBetween(ends.first, attachA);
-            }
-            if (ends.second != entt::null) {
-                engine.addRigidConstraint(ends.second, attachB);
-                engine.disableCollisionBetween(ends.second, attachB);
-            }
+            const BeamEnds ends = engine.createBeams(parts, stringDesc);
+            if (ends.root != entt::null) engine.addFixed(ends.root, attachA, FixedParams().noCollision());
+            if (ends.tip != entt::null) engine.addFixed(ends.tip, attachB, FixedParams().noCollision());
         };
 
         // ── Main strings: run along Z, fixed Y ───────────────────────────────
@@ -174,9 +159,8 @@ class TennisScene : public SceneBase {
         }
 
         // ── Tennis ball ───────────────────────────────────────────────────────
-        physics::BodyState ballState(physics::Pose(Vector3r((real_t)-0.05, (real_t)0.0, (real_t)0.0)), Vector3r((real_t)7.0, (real_t)0.0, (real_t)0.0));
-        // engine.addSoftBody("res/meshes/sphere.obj", (real_t)1.0e5, (real_t)0.05, ballState.position(), ballState.quaternion(), ballState.linearVelocity(physics::Basis::Inertial), ballState.angularVelocity(physics::Basis::Body), (real_t)0.057,
-        //                    (real_t)0.005);
-        engine.addRigidBody(physics::SphereShape((real_t)0.033), ballState, physics::RigidProps::withDensity((real_t)800.0));
+        const BodyState ballState = BodyState().position(Vector3r((real_t)-0.05, (real_t)0.0, (real_t)0.0)).velocity(Vector3r((real_t)7.0, (real_t)0.0, (real_t)0.0));
+        // engine.addSoftBody(SoftBodyDesc("res/meshes/sphere.obj").stiffness((real_t)1.0e5).damping((real_t)0.05).state(ballState).mass((real_t)0.057).nodeRadius((real_t)0.005));
+        engine.addRigidBody(SphereShape((real_t)0.033), ballState, RigidProps().density((real_t)800.0));
     }
 };

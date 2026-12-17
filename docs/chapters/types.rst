@@ -170,8 +170,9 @@ the body. Two-body quantities (constraints, contacts) number their bodies 1 and 
   (``quaternion()``, ``transformationMatrix()``), with conversions of points and vectors between the
   body and the inertial basis.
 * :cpp:class:`BodyState <cardillo::physics::BodyState>` — pose plus the velocity of the center of mass and
-  the angular velocity, read in either basis (``linearVelocity(Basis)``, ``angularVelocity(Basis)``,
-  ``pointVelocity(B_r_CP, Basis)``).
+  the angular velocity, built with chained setters (``position``, ``orientation``, ``velocity``,
+  ``angularVelocity``, ``relativeTo``) and read in either basis (``linearVelocity(Basis)``,
+  ``angularVelocity(Basis)``, ``pointVelocity(B_r_CP, Basis)``).
 
 Shape types
 ~~~~~~~~~~~
@@ -192,7 +193,7 @@ Shape types
      - Right circular cone.
    * - :cpp:struct:`PlaneShape <cardillo::physics::PlaneShape>`
      - Infinite flat surface (visual quad is finite).
-   * - :cpp:struct:`MeshShape <cardillo::physics::MeshShape>`
+   * - :cpp:class:`MeshShape <cardillo::physics::MeshShape>`
      - Triangle mesh loaded from OBJ/STL.
 
 The union type:
@@ -204,7 +205,8 @@ Body properties
 
 The primary properties type for a rigid body:
 
-* :cpp:struct:`RigidProps <cardillo::physics::RigidProps>` — mass, density, friction coefficient, collidable and visual flags.
+* :cpp:class:`RigidProps <cardillo::physics::RigidProps>` — mass, density, friction, restitution and the
+  ``noCollider()`` / ``invisible()`` flags.
 
 Beam types
 ~~~~~~~~~~~
@@ -217,8 +219,10 @@ Beam types
      - Enum: ``Cube``, ``Capsule``, ``Cylinder`` — controls the collision/visual shape of beam segments.
    * - :cpp:struct:`BeamCrossSection <cardillo::physics::BeamCrossSection>`
      - Cross-section geometry (width, height, type) with derived properties (area, moments of inertia).
-   * - :cpp:struct:`BeamSpringParams <cardillo::physics::BeamSpringParams>`
+   * - :cpp:struct:`BeamSprings <cardillo::physics::BeamSprings>`
      - Elastic and damping parameters for the Cosserat-rod beam model.
+   * - :cpp:class:`BeamDesc <cardillo::physics::BeamDesc>`
+     - Description of a beam for ``createBeam`` / ``createBeams`` (section, springs, segments, props, state, collider).
 
 Other types
 -----------

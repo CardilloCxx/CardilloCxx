@@ -60,7 +60,7 @@ Derived section properties computed from these fields:
 Material stiffness
 --------------------------------------
 
-:cpp:struct:`BeamSpringParams <cardillo::physics::BeamSpringParams>` describes the
+:cpp:struct:`BeamSprings <cardillo::physics::BeamSprings>` describes the
 elastic and damping parameters of the beam.
 
 Fields
@@ -118,47 +118,32 @@ Fields
 Named constructors
 ~~~~~~~~~~~~~~~~~~
 
-**From a material**:
+**From a material**, with optional chained setters:
 
 .. code-block:: cpp
 
-   BeamSpringParams springs = BeamSpringParams::fromMaterial(
-       real_t E_in,              // Young's modulus (Pa)
-       real_t nu_in,             // Poisson's ratio
-       real_t axialScale  = 1,   // scale on axial stiffness Ke[0]
-       real_t shearScale  = 1,   // scale on shear stiffnesses Ke[1], Ke[2]
-       real_t torsionScale = 1,  // scale on torsional stiffness Kf[0]
-       real_t bendYScale  = 1,   // scale on bending stiffness Kf[1]
-       real_t bendZScale  = 1,   // scale on bending stiffness Kf[2]
-       real_t dampingFactor = 0  // Rayleigh damping factor
-   );
+   BeamSprings springs = BeamSprings::fromMaterial(E, nu)   // Young's modulus (Pa), Poisson's ratio
+       .axialScale(1.0)          // scale on axial stiffness Ke[0]
+       .shearScale(1.0)          // scale on shear stiffnesses Ke[1], Ke[2]
+       .torsionScale(1.0)        // scale on torsional stiffness Kf[0]
+       .bendingScale(1.0, 1.0)   // scales on bending stiffnesses Kf[1], Kf[2]
+       .damping(0.005);          // Rayleigh damping factor
 
-   // Steel rod, slight damping
-   BeamCrossSection section(0.01, 0.01, BeamBodyType::Capsule);
-   BeamSpringParams springs = BeamSpringParams::fromMaterial(
-       200e9,   // E = 200 GPa (steel)
-       0.3,     // nu
-       1.0, 1.0, 1.0, 1.0, 1.0, // all scales = 1
-       0.005    // 0.5% Rayleigh damping
-   );
+   // Default: relaxed at the initial pose. Alternatively, use a straight,
+   // uncurved natural shape, even when the beam starts curved:
+   springs.relaxedInStraightConfiguration();
 
-       // Default: relaxed at the initial pose. Alternatively, use a straight,
-       // uncurved natural shape, even when the beam starts curved:
-       springs.relaxedInInitialConfiguration();
-       // springs.relaxedInStraightConfiguration();
-
-       // Optional: hold the initial length at 2% axial strain relative to rest length.
-       springs.withAxialPretension(0.02);
+   // Optional: hold the initial length at 2% axial strain relative to rest length.
+   springs.withAxialPretension(0.02);
 
 **From direct stiffness values** (bypasses material formulas):
 
 .. code-block:: cpp
 
-   BeamSpringParams springs(
+   BeamSprings springs = BeamSprings::fromStiffness(
        Vector3r(1e4, 5e3, 5e3),   // Ke: axial, shear-y, shear-z (N/m)
-       Vector3r(2e3, 8e2, 8e2),   // Kf: torsion, bend-y, bend-z (Nm/rad)
-       0.01                        // damping factor
-   );
+       Vector3r(2e3, 8e2, 8e2))   // Kf: torsion, bend-y, bend-z (Nm/rad)
+       .damping(0.01);
 
 How Ke and Kf are computed
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -246,7 +231,7 @@ verified by ``tests/test_beam_jacobian.cpp``.
 
 **Mass lumping.** Every node is a rigid segment of length :math:`L` (capsule,
 cylinder or cube according to ``section.type``) with mass :math:`\rho A L`
-(``RigidProps::withDensity``) and the inertia of that segment, which contains
+(``RigidProps().density(rho)``) and the inertia of that segment, which contains
 the rotary inertia :math:`\tfrac{1}{12} m L^2` about the bending axes. This
 differs from the trapezoidal lumping of the paper (cross-sectional inertia
 :math:`\rho L\,\mathrm{diag}(J_x, I_y, I_z)`, half a segment at the ends); the
@@ -266,45 +251,38 @@ Creating beams
 :cpp:func:`createBeam <cardillo::physics::PhysicsEngine::createBeam>`
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Samples a spline into ``segments`` rigid bodies and connects adjacent ones
-with beam constraints. Returns the root and tip entity handles.
+Samples a spline into rigid bodies and connects adjacent ones with beam
+joints. The beam is described by a ``BeamDesc`` with chained setters and the
+call returns the root and tip entities (``BeamEnds``).
 
 .. code-block:: cpp
 
-   std::pair<entt::entity, entt::entity> [root, tip] = engine.createBeam(
-       const misc::SplinePattern& spline,  // geometry of the rod centreline
-       const BeamCrossSection& section,    // cross-section geometry + type
-       const BeamSpringParams& springs,    // material / stiffness params
-       const BodyState& stateDefaults,     // state of the spline basis: segment poses and velocities follow from it
-       const RigidProps& propsDefaults,    // default props (mass/density, flags)
-       size_t segments                     // number of rigid segments
-   );
+   BeamEnds ends = engine.createBeam(spline,      // geometry of the rod centreline
+       BeamDesc(section)                          // cross-section geometry + type
+           .springs(springs)                      // material / stiffness params (required)
+           .segments(48)                          // number of rigid segments (required)
+           .props(RigidProps().density(rho))      // mass or density of the whole beam, flags
+           .state(state)                          // rigid motion of the whole beam (default: spline as given, at rest)
+           .hullCollider());                      // convex hulls between nodes instead of a box/capsule per segment
 
-   auto [root, tip] = engine.createBeam(spline, section, springs,
-                                         defaultState, defaultProps, 48);
+   auto [root, tip] = engine.createBeam(spline, BeamDesc(section).springs(springs).segments(48).props(props));
 
 The factory:
 
 1. Samples the spline at ``segments`` evenly-spaced parameter values.
 2. Creates a rigid body at each sample point (shape from ``section.type``).
-3. Connects every adjacent pair with :cpp:func:`PhysicsEngine::addBeamConstraint <cardillo::physics::PhysicsEngine::addBeamConstraint>`.
+3. Connects every adjacent pair with :cpp:func:`PhysicsEngine::addBeamJoint <cardillo::physics::PhysicsEngine::addBeamJoint>`.
 
 :cpp:func:`createBeams <cardillo::physics::PhysicsEngine::createBeams>`
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Chains several splines into a single beam, with the tip of each spline
-connected to the root of the next. Returns the overall root and tip.
+connected to the root of the next. Takes the same ``BeamDesc``; its segments are
+distributed across the splines by length. Returns the overall root and tip.
 
 .. code-block:: cpp
 
-   std::pair<entt::entity, entt::entity> [root, tip] = engine.createBeams(
-       const std::vector<const misc::SplinePattern*>& splines,
-       const BeamCrossSection& section,
-       const BeamSpringParams& springs,
-       const BodyState& stateDefaults,
-       const RigidProps& propsDefaults,
-       size_t segments   // total segments distributed across all splines
-   );
+   BeamEnds ends = engine.createBeams({&arc, &line}, BeamDesc(section).springs(springs).segments(64).props(props));
 
 Complete example
 ~~~~~~~~~~~~~~~~
@@ -318,25 +296,15 @@ Complete example
    misc::LinearSpline spline(Vector3r(0, 0, 0), Vector3r(0, 0, 1));
 
    // 5 mm diameter circular cross-section
-   BeamCrossSection section(0.005, 0.005, BeamBodyType::Capsule);
+   const auto section = BeamCrossSection::round(0.0025);
 
-   // Nylon-like material: E ≈ 3 GPa, nu = 0.4
-   BeamSpringParams springs = BeamSpringParams::fromMaterial(
-       3e9, 0.4,
-       1.0, 1.0, 1.0, 1.0, 1.0,
-       0.01   // light Rayleigh damping
-   );
+   // Nylon-like material: E ≈ 3 GPa, nu = 0.4, light Rayleigh damping
+   const auto springs = BeamSprings::fromMaterial(3e9, 0.4).damping(0.01);
 
-   BodyState defaultState;                   // segments positioned by spline
-   RigidProps defaultProps = RigidProps::withDensity(1150.0); // nylon density
-
-   auto [beamRoot, beamTip] = engine.createBeam(spline, section, springs,
-                                                 defaultState, defaultProps, 32);
+   auto [beamRoot, beamTip] = engine.createBeam(spline, BeamDesc(section).springs(springs).segments(32).props(RigidProps().density(1150.0)));
 
    // Pin the root to the inertial frame
-   engine.addHingeConstraint(beamRoot, entt::null,
-       JointFrame::fromAxis(Vector3r::Zero(), Vector3r::UnitZ()),
-       0.0, 0.0);
+   engine.addHinge(beamRoot, entt::null, JointFrame::fromAxis(Vector3r::Zero(), Vector3r::UnitZ()));
 
    // Track tip for output
    engine.track(beamTip, "beam_tip");

@@ -23,10 +23,12 @@ public:
     
     inline static const real_t stiffness = 1e6;
     inline static const real_t damping   = 1e6;
-    inline static const Vector3r K_TRANS = Vector3r::Constant(stiffness);
-    inline static const Vector3r D_TRANS = Vector3r::Constant(damping);
-    inline static const Vector3r R_ROT = Vector3r((real_t)0.0, damping, damping);
-    inline static const Vector3r D_ROT = Vector3r((real_t)1e-3, damping, damping);
+    // Hinge about the joint x-axis: spring-damper rows in translation and about y/z, free rotation about x
+    inline static const JointParams HINGE = JointParams()
+                                                .translationStiffness(Vector3r::Constant(stiffness))
+                                                .translationDamping(Vector3r::Constant(damping))
+                                                .rotationStiffness(Vector3r((real_t)0.0, damping, damping))
+                                                .rotationDamping(Vector3r((real_t)1e-3, damping, damping));
 
     struct LegParams {
         real_t dx{0.380};
@@ -64,7 +66,7 @@ public:
         {"i",     {"gcki",   "hi"   }},
     };
 
-    void populate(physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         const real_t slopeDeg = (real_t)3.0;
         const real_t slopeRad = slopeDeg * (real_t)M_PI / (real_t)180.0;
         // Tilt gravity instead of the ground plane: downhill +x
@@ -80,10 +82,8 @@ public:
         const Vector3r xAxis = Vector3r::UnitX();
         const int nLegPairs = 8;
         // Ground cube with top surface at z=0 (replaces plane)
-        physics::CubeShape groundShape{Vector3r((real_t)20.0, (real_t)20.0, (real_t)1.0)}; // half extents; 2m tall block
-        physics::BodyState groundState(physics::Pose(Vector3r(0.0, 0.0, (real_t)-1.0))); // top face at z=0
-        physics::RigidProps groundProps; groundProps.visual = true; groundProps.collidable = true; groundProps.mass = std::nullopt;
-        engine.addRigidBody(groundShape, groundState, groundProps);
+        CubeShape groundShape{Vector3r((real_t)20.0, (real_t)20.0, (real_t)1.0)}; // half extents; 2m tall block
+        engine.addStaticBody(groundShape, BodyState().position(Vector3r(0.0, 0.0, (real_t)-1.0)));  // top face at z=0
 
         const real_t layerWidth = (real_t)0.12; // spacing between leg pair slices
             buildWalker(engine, params, L, baseAlphaDeg, nLegPairs, p2_inertial, planeNormal, xAxis, layerWidth);
@@ -194,7 +194,7 @@ private:
     }
 
     // Build entire leg from precomputed geometry, optionally reusing a shared m beam.
-    LegBuildResult buildLeg(physics::PhysicsEngine& engine,
+    LegBuildResult buildLeg(PhysicsEngine& engine,
                   LegGeom3D leg3d,
                   entt::entity frameBar,
                   entt::entity sharedM = entt::null,
@@ -241,9 +241,8 @@ private:
                 auto ei = segEnt[bars[i]];
                 auto ej = segEnt[bars[i + 1]];
                 if (ei == entt::null || ej == entt::null) continue;
-                physics::JointFrame jf = physics::JointFrame::fromAxis(leg3d.nodes.at(node), n);
-                engine.addTranslationRotationConstraint(ei, ej, jf,
-                    K_TRANS, D_TRANS, R_ROT, D_ROT);
+                JointFrame jf = JointFrame::fromAxis(leg3d.nodes.at(node), n);
+                engine.addJoint(ei, ej, jf, HINGE);
             }
         };
 
@@ -265,7 +264,7 @@ private:
     }
 
     // Build two mirrored legs sharing p2, mirrored across plane by flipping xAxis.
-    std::pair<LegBuildResult, LegBuildResult> buildLegPair(physics::PhysicsEngine& engine,
+    std::pair<LegBuildResult, LegBuildResult> buildLegPair(PhysicsEngine& engine,
                   const LegParams& params,
                   const Lengths& L,
                   real_t alpha_deg,
@@ -291,7 +290,7 @@ private:
     }
 
     // Build walker with phased leg pairs, weld all m-beams together.
-    entt::entity buildWalker(physics::PhysicsEngine& engine,
+    entt::entity buildWalker(PhysicsEngine& engine,
                   const LegParams& params,
                   const Lengths& L,
                   real_t baseAlphaDeg,
@@ -397,9 +396,8 @@ private:
             if (axle == entt::null || frames.empty()) return;
             for (size_t i = 0; i < frames.size(); ++i) {
                 if (frames[i] == entt::null) continue;
-                physics::JointFrame jf = physics::JointFrame::fromAxis(axlePos, n);
-                engine.addTranslationRotationConstraint(axle, frames[i], jf,
-                    K_TRANS, D_TRANS, R_ROT, D_ROT);
+                JointFrame jf = JointFrame::fromAxis(axlePos, n);
+                engine.addJoint(axle, frames[i], jf, HINGE);
             }
         };
         attachAxleToFrames(leftAxle, leftPos);
@@ -415,7 +413,7 @@ private:
         // Disable collisions between all added entities (axles, frames, bars, m-beams)
         for (size_t i = 0; i < addedEntities.size(); ++i) {
             for (size_t j = i + 1; j < addedEntities.size(); ++j) {
-                engine.disableCollisionBetween(addedEntities[i], addedEntities[j]);
+                engine.disableCollision(addedEntities[i], addedEntities[j]);
             }
         }
 
@@ -423,14 +421,14 @@ private:
         if (middleAxle != entt::null) {
             for (size_t i = 0; i < mBeams.size() && i < p2Points.size(); ++i) {
                 if (mBeams[i] == entt::null) continue;
-                engine.addRigidConstraint(middleAxle, mBeams[i]);
+                engine.addFixed(middleAxle, mBeams[i]);
             }
         }
 
         return middleAxle;
     }
 
-    static entt::entity addBar(physics::PhysicsEngine& engine,
+    static entt::entity addBar(PhysicsEngine& engine,
                                const Vector3r& a,
                                const Vector3r& b,
                                real_t thickness,
@@ -443,27 +441,19 @@ private:
         Quaternion4r q = Quaternion4r::FromTwoVectors(Vector3r::UnitZ(), d.normalized());
         real_t radius = thickness * (real_t)0.5;
         real_t halfLen = len * (real_t)0.5; // extend beyond nodes so the capsule envelopes them
-        physics::CapsuleShape shape{radius, halfLen};
-        physics::BodyState state(physics::Pose(mid, q));
-        physics::RigidProps props;
-        props.visual = true;
-        props.collidable = collidable;
-        if (density > 0) props.density = density; else props.mass = std::nullopt;
-        return engine.addRigidBody(shape, state, props);
+        CapsuleShape shape{radius, halfLen};
+        RigidProps props = RigidProps().density(density);
+        if (!collidable) props.noCollider();
+        return engine.addRigidBody(shape, BodyState().position(mid).orientation(q), props);
     }
 
-    static entt::entity addFrameCube(physics::PhysicsEngine& engine,
+    static entt::entity addFrameCube(PhysicsEngine& engine,
                                      const Vector3r& center,
                                      const Vector3r& halfExtents,
                                      const Quaternion4r& orientation,
                                      real_t density) {
-        physics::CubeShape shape{halfExtents};
-        physics::BodyState state(physics::Pose(center, orientation));
-        physics::RigidProps props;
-        props.visual = true;
-        props.collidable = false;
-        if (density > 0) props.density = density; else props.mass = std::nullopt;
-        return engine.addRigidBody(shape, state, props);
+        CubeShape shape{halfExtents};
+        return engine.addRigidBody(shape, BodyState().position(center).orientation(orientation), RigidProps().density(density).noCollider());
     }
 
     std::optional<LegGeom3D> m_last_leg_inertial;

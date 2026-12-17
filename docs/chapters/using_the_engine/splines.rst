@@ -209,13 +209,7 @@ A single spline can be sampled into a beam chain with ``createBeam``:
 
    misc::LinearSpline spline(Vector3r(0, 0, 0), Vector3r(1, 0, 0));
 
-   auto [root, tip] = engine.createBeam(
-       spline,
-       section,
-       springs,
-       BodyState{},
-       RigidProps::withDensity(1200.0),
-       32);
+   auto [root, tip] = engine.createBeam(spline, BeamDesc(section).springs(springs).segments(32).props(RigidProps().density(1200.0)));
 
 For multiple connected spline pieces, use ``createBeams``:
 
@@ -228,19 +222,13 @@ For multiple connected spline pieces, use ``createBeams``:
 
    std::vector<const misc::SplinePattern*> parts{&part1, &part2};
 
-   auto [root, tip] = engine.createBeams(
-       parts,
-       section,
-       springs,
-       BodyState{},
-       props,
-       64);
+   auto [root, tip] = engine.createBeams(parts, BeamDesc(section).springs(springs).segments(64).props(props));
 
 How it works:
 
 - each spline is sampled immediately during the call
 - the total segment budget is distributed across the input splines by length
-- adjacent generated beam segments are connected with beam constraints
+- adjacent generated beam segments are connected with beam joints
 - adjacent beam-segment collisions are disabled automatically
 
 .. note::

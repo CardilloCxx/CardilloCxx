@@ -15,9 +15,8 @@ public:
     HangbrideScene() = default;
     ~HangbrideScene() override = default;
 
-    void populate(physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         using namespace cardillo;
-        using namespace physics;
 
         // Basic scales
         const real_t cliffHeight = (real_t)0.6;
@@ -32,12 +31,9 @@ public:
         const real_t rightX =  (gap * (real_t)0.5 + cliffThickness * (real_t)0.5);
 
         // Create cliff blocks as static obstacle cubes
-        physics::CubeShape leftCliffShape{Vector3r(cliffThickness*(real_t)0.5, cliffWidthY*(real_t)0.5, cliffHeight*(real_t)0.5)};
-        physics::BodyState leftCliffState(physics::Pose(Vector3r(leftX, 0.0, cliffCenterZ), Quaternion4r::Identity()));
-        physics::RigidProps leftCliffProps; entt::entity eLeft = engine.addRigidBody(leftCliffShape, leftCliffState, leftCliffProps);
-        physics::CubeShape rightCliffShape{Vector3r(cliffThickness*(real_t)0.5, cliffWidthY*(real_t)0.5, cliffHeight*(real_t)0.5)};
-        physics::BodyState rightCliffState(physics::Pose(Vector3r(rightX, 0.0, cliffCenterZ), Quaternion4r::Identity()));
-        physics::RigidProps rightCliffProps; entt::entity eRight = engine.addRigidBody(rightCliffShape, rightCliffState, rightCliffProps);
+        const CubeShape cliffShape(Vector3r(cliffThickness * (real_t)0.5, cliffWidthY * (real_t)0.5, cliffHeight * (real_t)0.5));
+        entt::entity eLeft = engine.addStaticBody(cliffShape, BodyState().position(Vector3r(leftX, 0.0, cliffCenterZ)));
+        entt::entity eRight = engine.addStaticBody(cliffShape, BodyState().position(Vector3r(rightX, 0.0, cliffCenterZ)));
 
         // Tripod parameters
         const real_t apexHeight = (real_t)0.6;  // height above top surface
@@ -80,7 +76,7 @@ public:
 
             // Helper to add a 3D translational spring between apex point mass and obstacle cliff at local attachment point
             auto addLegSpring = [&](entt::entity apexEntity, entt::entity cliffEntity, const Vector3r& cliffLocal){
-                engine.addLinearDistanceConstraint(apexEntity, cliffEntity, Vector3r::Zero(), cliffLocal, legK, legD);
+                engine.addDistance(apexEntity, cliffEntity, DistanceParams().at2(cliffLocal).stiffness(legK).damping(legD));
             };
 
             // Choose the relevant cliff and its basis (identity orientation)
@@ -149,7 +145,7 @@ public:
             }
             // Spring helper between two entities (point masses or anchor obstacles)
             auto addSpring = [&](entt::entity e1, entt::entity e2, const Vector3r& B1_r_C1P1, const Vector3r& B2_r_C2P2, real_t kmul){
-                engine.addLinearDistanceConstraint(e1, e2, B1_r_C1P1, B2_r_C2P2, k * kmul, d);
+                engine.addDistance(e1, e2, DistanceParams().at1(B1_r_C1P1).at2(B2_r_C2P2).stiffness(k * kmul).damping(d));
             };
             // Attach ends
             addSpring(nodes.front(), e1, Vector3r::Zero(), Vector3r::Zero(), (real_t)1.0);
@@ -174,7 +170,7 @@ public:
 
         // Helper to add a 3D translational spring
         auto add3DSpring = [&](entt::entity e1, entt::entity e2, const Vector3r& B1_r_C1P1, const Vector3r& B2_r_C2P2, real_t k, real_t d){
-            engine.addLinearDistanceConstraint(e1, e2, B1_r_C1P1, B2_r_C2P2, k, d);
+            engine.addDistance(e1, e2, DistanceParams().at1(B1_r_C1P1).at2(B2_r_C2P2).stiffness(k).damping(d));
         };
 
         // Add floor boards (planks) hanging from the two ropes
@@ -227,9 +223,7 @@ public:
             center.z() = (cliffTopZ - plankHalf.z()) + liftZ;
 
             // Create plank as a rigid body cube (identity orientation)
-            physics::CubeShape plankShape{plankHalf};
-            physics::BodyState plankState(physics::Pose(center, Quaternion4r::Identity()));
-            physics::RigidProps plankProps; plankProps.mass = plankMass; entt::entity plank = engine.addRigidBody(plankShape, plankState, plankProps);
+            entt::entity plank = engine.addRigidBody(CubeShape(plankHalf), BodyState().position(center), RigidProps().mass(plankMass));
             planks.push_back(plank);
 
             // Attach plank to rope nodes at its top-left and top-right surfaces
@@ -257,7 +251,7 @@ public:
 
             // helper to add translational springs between two entities
             auto addLink = [&](entt::entity X, entt::entity Y, const Vector3r& rx, const Vector3r& ry){
-                engine.addLinearDistanceConstraint(X, Y, rx, ry, kRope, dRope);
+                engine.addDistance(X, Y, DistanceParams().at1(rx).at2(ry).stiffness(kRope).damping(dRope));
             };
 
             // Attach ends

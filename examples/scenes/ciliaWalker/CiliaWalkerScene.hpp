@@ -31,7 +31,7 @@ class CiliaWalkerScene : public SceneBase {
    public:
     const char* sceneName() const override { return "cilia_walker"; }
 
-    void populate(physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         const auto& cfg = engine.config();
         const auto param = [&](const char* name, real_t fallback) { return cfg.sceneParam(name, fallback); };
         const auto walkerIt = cfg.scene_params.find("walker");
@@ -48,24 +48,22 @@ class CiliaWalkerScene : public SceneBase {
         const real_t nu = param("poisson_ratio", (real_t)0.49);
         const real_t rho = param("density", (real_t)1120);
 
-        auto springs = physics::BeamSpringParams::fromMaterial(E, nu);
         // Stiffness-proportional material damping of the rod elements: D = d * K for every element
         // row, d in seconds (modal damping ratio zeta = d * omega / 2).
-        springs.setDampingFromFactor(param("rod_damping_factor", (real_t)0));
-        const physics::RigidProps ciliumProps = physics::RigidProps::withDensity(rho);
+        const BeamSprings springs = BeamSprings::fromMaterial(E, nu).damping(param("rod_damping_factor", (real_t)0));
 
         // --- Cilium geometry
         const real_t L = param("cilium_length", isotropic ? (real_t)5e-3 : (real_t)6e-3);
         const size_t segments = (size_t)param("cilium_segments", isotropic ? (real_t)10 : (real_t)12);
-        const auto section = isotropic ? physics::BeamCrossSection::procedural([](real_t s) {
+        const auto section = isotropic ? BeamCrossSection::procedural([](real_t s) {
             // diameter 1.0 mm over the first 3 mm, then tapering from 0.6 to 0.5 mm (L = 5 mm)
             const real_t z = s * (real_t)5e-3;
             const real_t d = z < (real_t)3e-3 ? (real_t)1.0e-3 : (real_t)0.6e-3 - (real_t)0.1e-3 * (z - (real_t)3e-3) / (real_t)2e-3;
-            return physics::BeamCrossSection::round((real_t)0.5 * d, 12);
+            return BeamCrossSection::round((real_t)0.5 * d, 12);
         })
-        : physics::BeamCrossSection::procedural([](real_t s) {
+        : BeamCrossSection::procedural([](real_t s) {
             // width (soft bending direction) 1.2 -> 0.2 mm, depth 1.5 mm
-            return physics::BeamCrossSection::rectangular((real_t)1.2e-3 - (real_t)1.0e-3 * s, (real_t)1.5e-3);
+            return BeamCrossSection::rectangular((real_t)1.2e-3 - (real_t)1.0e-3 * s, (real_t)1.5e-3);
         });
         // Lateral tip offset that selects the buckling direction: along the soft direction (e_par
         // for the bidirectional, e_theta for the ring walker), along tip_offset_angle for isotropic cilia.
@@ -80,11 +78,8 @@ class CiliaWalkerScene : public SceneBase {
 
         const real_t plateRadius = (real_t)0.5 * param("plate_diameter", (real_t)0.16);
         const real_t plateThickness = (real_t)0.01;
-        physics::RigidProps drivenProps;
-        drivenProps.mass = std::nullopt;
-        drivenProps.visual = true;
         const Vector3r plateCenter(0, 0, -(real_t)0.5 * plateThickness);  // plate top at z = 0
-        const entt::entity plate = engine.addRigidBody(physics::CylinderShape(plateRadius, (real_t)0.5 * plateThickness), physics::BodyState(physics::Pose(plateCenter)), drivenProps);
+        const entt::entity plate = engine.addStaticBody(CylinderShape(plateRadius, (real_t)0.5 * plateThickness), BodyState().position(plateCenter));
         engine.addTrajectory(plate, [=](real_t t) { return TrajectoryPose{plateCenter + Vector3r(0, 0, lift(t)), Quaternion4r::Identity()}; });
 
         const real_t arenaRadius = (real_t)0.5 * param("arena_diameter", (real_t)0.16);
@@ -97,10 +92,10 @@ class CiliaWalkerScene : public SceneBase {
             const Vector3r wallCenter((arenaRadius + (real_t)0.5 * wallThickness) * std::cos(phi), (arenaRadius + (real_t)0.5 * wallThickness) * std::sin(phi),
                                       (real_t)0.5 * wallHeight);
             const Quaternion4r wallRot(Eigen::AngleAxis<real_t>(phi, Vector3r::UnitZ()));
-            physics::CubeShape wallShape(Vector3r((real_t)0.5 * wallThickness, (real_t)0.5 * wallSegmentLength, (real_t)0.5 * wallHeight));
-            const entt::entity wall = engine.addRigidBody(wallShape, physics::BodyState(physics::Pose(wallCenter, wallRot), Vector3r::Zero()), drivenProps);
+            CubeShape wallShape(Vector3r((real_t)0.5 * wallThickness, (real_t)0.5 * wallSegmentLength, (real_t)0.5 * wallHeight));
+            const entt::entity wall = engine.addStaticBody(wallShape, BodyState().position(wallCenter).orientation(wallRot));
             engine.addTrajectory(wall, [=](real_t t) { return TrajectoryPose{wallCenter + Vector3r(0, 0, lift(t)), wallRot}; });
-            engine.disableCollisionBetween(wall, plate);
+            engine.disableCollision(wall, plate);
         }
 
         // --- Walkers: body (silicone), added top weight and cilia. Several walkers are placed on a
@@ -115,7 +110,7 @@ class CiliaWalkerScene : public SceneBase {
         const real_t bodyRadius = (real_t)0.5 * param("body_diameter", (real_t)0.035);  // ring walker (assumed)
         const real_t ciliumHeight = std::sqrt(L * L - tipOffset * tipOffset);
         const real_t bodyZ = ciliumHeight + (real_t)1e-5 + (real_t)0.5 * bodyHeight;  // cilia tips just above the plate
-        const physics::RigidProps bodyProps = physics::RigidProps::withDensity(rho);
+        const RigidProps bodyProps = RigidProps().density(rho);
         const real_t addedWeight = param("added_weight", (real_t)0.012);
 
         // Cilia: base positions (body basis) and rotation about the cilium axis that turns the soft
@@ -147,9 +142,9 @@ class CiliaWalkerScene : public SceneBase {
             const Matrix33r Ryaw = Eigen::AngleAxis<real_t>(yaw, Vector3r::UnitZ()).toRotationMatrix();
             const Quaternion4r qyaw(Ryaw);
             const Vector3r bodyPos(placementRadius * std::cos(angle), placementRadius * std::sin(angle), bodyZ);
-            const physics::BodyState bodyState(physics::Pose(bodyPos, qyaw), Vector3r::Zero());
-            const entt::entity body = ring ? engine.addRigidBody(physics::CylinderShape(bodyRadius, (real_t)0.5 * bodyHeight), bodyState, bodyProps)
-                                           : engine.addRigidBody(physics::CubeShape(Vector3r((real_t)0.5 * bodyWidth, (real_t)0.5 * bodyWidth, (real_t)0.5 * bodyHeight)), bodyState, bodyProps);
+            const BodyState bodyState = BodyState().position(bodyPos).orientation(qyaw);
+            const entt::entity body = ring ? engine.addRigidBody(CylinderShape(bodyRadius, (real_t)0.5 * bodyHeight), bodyState, bodyProps)
+                                           : engine.addRigidBody(CubeShape(Vector3r((real_t)0.5 * bodyWidth, (real_t)0.5 * bodyWidth, (real_t)0.5 * bodyHeight)), bodyState, bodyProps);
             // position/velocity/orientation in <output.folder>/cilia_walker_tracked.csv
             engine.track(body, numWalkers == 1 ? std::string("walker") : "walker_" + std::to_string(k));
 
@@ -157,13 +152,11 @@ class CiliaWalkerScene : public SceneBase {
             if (addedWeight > (real_t)0) {
                 const real_t footprint = ring ? (real_t)M_PI * bodyRadius * bodyRadius : bodyWidth * bodyWidth;
                 const real_t weightHeight = addedWeight / ((real_t)1180 * footprint);
-                physics::RigidProps weightProps;
-                weightProps.mass = addedWeight;
-                const physics::BodyState weightState(physics::Pose(bodyPos + Vector3r(0, 0, (real_t)0.5 * (bodyHeight + weightHeight)), qyaw), Vector3r::Zero());
-                const entt::entity weight = ring ? engine.addRigidBody(physics::CylinderShape(bodyRadius, (real_t)0.5 * weightHeight), weightState, weightProps)
-                                                 : engine.addRigidBody(physics::CubeShape(Vector3r((real_t)0.5 * bodyWidth, (real_t)0.5 * bodyWidth, (real_t)0.5 * weightHeight)), weightState, weightProps);
-                engine.addRigidConstraint(weight, body);
-                engine.disableCollisionBetween(weight, body);
+                const RigidProps weightProps = RigidProps().mass(addedWeight);
+                const BodyState weightState = BodyState().position(bodyPos + Vector3r(0, 0, (real_t)0.5 * (bodyHeight + weightHeight))).orientation(qyaw);
+                const entt::entity weight = ring ? engine.addRigidBody(CylinderShape(bodyRadius, (real_t)0.5 * weightHeight), weightState, weightProps)
+                                                 : engine.addRigidBody(CubeShape(Vector3r((real_t)0.5 * bodyWidth, (real_t)0.5 * bodyWidth, (real_t)0.5 * weightHeight)), weightState, weightProps);
+                engine.addFixed(weight, body, FixedParams().noCollision());
             }
 
             for (const auto& p : placements) {
@@ -172,12 +165,12 @@ class CiliaWalkerScene : public SceneBase {
                 const Vector3r p1 = p0 - Vector3r(0, 0, ciliumHeight) + tipShift;
                 // createBeam rotates the cilium about its own center by the orientation of this state,
                 // which also turns the tip offset into the soft direction of the yawed walker
-                const physics::BodyState ciliumState(physics::Pose(bodyPos, Quaternion4r(Eigen::AngleAxis<real_t>(yaw + p.rotation, Vector3r::UnitZ()))));
-                const auto ends = engine.createBeam(misc::LinearSpline(p0, p1), section, springs, ciliumState, ciliumProps, segments, physics::BeamColliderMode::InterSegmentHull);
-                engine.addRigidConstraint(ends.first, body);
+                const BodyState ciliumState = BodyState().position(bodyPos).orientation(Quaternion4r(Eigen::AngleAxis<real_t>(yaw + p.rotation, Vector3r::UnitZ())));
+                const BeamEnds ends = engine.createBeam(misc::LinearSpline(p0, p1), BeamDesc(section).springs(springs).segments(segments).state(ciliumState).props(RigidProps().density(rho)).hullCollider());
+                engine.addFixed(ends.root, body);
                 // The cilium is attached to the body: no contacts between any of its segments and the
                 // body (the hulls next to the root touch the bottom face of the body).
-                for (std::optional<entt::entity> seg = ends.first; seg; seg = engine.ecs().get<C_BeamElement>(*seg).next) engine.disableCollisionBetween(*seg, body);
+                for (std::optional<entt::entity> seg = ends.root; seg; seg = engine.ecs().get<C_BeamElement>(*seg).next) engine.disableCollision(*seg, body);
             }
             if (k == 0)
                 std::cout << "Ciliary walker '" << walker << "': " << numWalkers << " x (" << placements.size() << " cilia, body " << engine.getMass(body)(0, 0) * 1e3

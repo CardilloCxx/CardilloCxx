@@ -20,22 +20,22 @@ public:
     FabricScene() = default;
     ~FabricScene() = default;
 
-    void populate(physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         using namespace cardillo;
         using namespace misc;
 
         engine.setGravity(Vector3r(0, 0, -9.81));
 
         // Plane
-        // engine.addStaticBody(physics::PlaneShape(Vector3r(0, 0, 1), Vector3r(0, 1, 0), (real_t)8, (real_t)8),
-        //                   physics::BodyState(physics::Pose(Vector3r(0, 0, 0))));
+        // engine.addStaticBody(PlaneShape(Vector3r(0, 0, 1), Vector3r(0, 1, 0), (real_t)8, (real_t)8),
+        //                   BodyState());
 
         // Cone
-        // engine.addStaticBody(physics::ConeShape((real_t)0.01, (real_t)0.10),
-        //             physics::BodyState(physics::Pose(Vector3r(0, 0, 0))));
+        // engine.addStaticBody(ConeShape((real_t)0.01, (real_t)0.10),
+        //             BodyState());
 
         // Sphere
-        engine.addStaticBody(physics::SphereShape((real_t)0.05), physics::BodyState(physics::Pose(Vector3r(0, 0, 0))));
+        engine.addStaticBody(SphereShape((real_t)0.05), BodyState());
 
         // Load BCC splines
         const std::filesystem::path bccRel = "res/bcc/openwork_trellis_pattern.bcc";  //"res/bcc/openwork_trellis_pattern.bcc" "res/bcc/flame_ribbing_pattern.bcc"
@@ -107,14 +107,13 @@ public:
         const real_t E = (real_t)5e5;          // Pa
         const real_t nu       = (real_t)0.40;
 
-        const auto section = physics::BeamCrossSection::round(diameter * (real_t)0.5);
-        auto springs = physics::BeamSpringParams::fromMaterial(E, nu, (real_t)1, (real_t)1, (real_t)0.05, (real_t)0.05, (real_t)0.05);
-        // springs.setDampingFromFactor((real_t)0.02);
-
-        physics::RigidProps props = physics::RigidProps::withDensity(density);
+        const auto section = BeamCrossSection::round(diameter * (real_t)0.5);
+        const BeamSprings springs = BeamSprings::fromMaterial(E, nu).torsionScale((real_t)0.05).bendingScale((real_t)0.05, (real_t)0.05);
         const Quaternion4r q_IB(Eigen::AngleAxis<real_t>((real_t)M_PI_2 / 6.0, Vector3r::UnitX()));
-
-        physics::BodyState stateDefaults(physics::Pose(offset, q_IB), Vector3r(0, 0, 0), Vector3r(0, 0, 5));
+        const BeamDesc fiberDesc = BeamDesc(section)
+                                       .springs(springs)
+                                       .state(BodyState().position(offset).orientation(q_IB).angularVelocity(Vector3r(0, 0, 5)))
+                                       .props(RigidProps().density(density));
 
         const float totalLength = std::accumulate(splines.begin(), splines.end(), 0.0f,
                                               [](float sum, const std::shared_ptr<SplinePattern>& sp) {
@@ -129,7 +128,7 @@ public:
         for (const auto& sp : splines) {
             if (!sp) continue;
             int segments = sp.get()->totalLength() / (totalLength / (real_t)resampleSegments);
-            engine.createBeam(*sp.get(), section, springs, stateDefaults, props, segments);
+            engine.createBeam(*sp.get(), BeamDesc(fiberDesc).segments(segments));
             std::cout << "[FabricScene] Created beam from spline with " << segments << " segments." << std::endl;
         }
         //
@@ -182,12 +181,12 @@ public:
         //                 const entt::entity endPrev = chain[chain.size() - 1 - offsetSteps];
         //
         //                 if (reg.valid(start) && reg.valid(endPrev)) {
-        //                     engine.addRigidConstraint(start, endPrev);
-        //                     engine.disableCollisionBetween(start, endPrev);
+        //                     engine.addFixed(start, endPrev);
+        //                     engine.disableCollision(start, endPrev);
         //                 }
         //                 if (reg.valid(end) && reg.valid(startNext)) {
-        //                     engine.addRigidConstraint(end, startNext);
-        //                     engine.disableCollisionBetween(end, startNext);
+        //                     engine.addFixed(end, startNext);
+        //                     engine.disableCollision(end, startNext);
         //                 }
         //             }
         //         }
@@ -207,12 +206,12 @@ public:
         //         const Vector3r leftCubePos(bbMinW.x() - cubeHalfExtents.x() - 0.0025, centerY, centerZ);
         //         const Vector3r rightCubePos(bbMaxW.x() + cubeHalfExtents.x() + 0.0075, centerY, centerZ);
         //
-        //         m_leftCube = engine.addRigidBody(physics::CubeShape(cubeHalfExtents),
-        //                                       physics::BodyState(physics::Pose(leftCubePos)),
-        //                                       physics::RigidProps((real_t)1e10));
-        //         m_rightCube = engine.addRigidBody(physics::CubeShape(cubeHalfExtents),
-        //                                        physics::BodyState(physics::Pose(rightCubePos)),
-        //                                        physics::RigidProps((real_t)1e10));
+        //         m_leftCube = engine.addRigidBody(CubeShape(cubeHalfExtents),
+        //                                       BodyState().position(leftCubePos),
+        //                                       RigidProps().mass((real_t)1e10));
+        //         m_rightCube = engine.addRigidBody(CubeShape(cubeHalfExtents),
+        //                                        BodyState().position(rightCubePos),
+        //                                        RigidProps().mass((real_t)1e10));
         //
         //         // Select 10 beam elements on each +/-X edge, closest to targets on the inner face
         //         struct Candidate { entt::entity e; Vector3r p; };
@@ -263,12 +262,12 @@ public:
         //         auto rightAttach = pickClosestToTargets(maxX, attachCount);
         //
         //         for (const auto& e : leftAttach) {
-        //             engine.addRigidConstraint(m_leftCube, e);
-        //             engine.disableCollisionBetween(m_leftCube, e);
+        //             engine.addFixed(m_leftCube, e);
+        //             engine.disableCollision(m_leftCube, e);
         //         }
         //         for (const auto& e : rightAttach) {
-        //             engine.addRigidConstraint(m_rightCube, e);
-        //             engine.disableCollisionBetween(m_rightCube, e);
+        //             engine.addFixed(m_rightCube, e);
+        //             engine.disableCollision(m_rightCube, e);
         //         }
         //
         //         // Motion parameters based on AABB size
@@ -283,7 +282,7 @@ public:
         //         // std::cout << "[FabricScene] Created " << beamCount << " beam elements." << std::endl;
     }
 
-    //     void updateScene(physics::PhysicsEngine& engine, real_t t) override {
+    //     void updateScene(PhysicsEngine& engine, real_t t) override {
     //         using namespace cardillo;
     //
     //         auto smoothstep = [](real_t x) {
@@ -295,8 +294,8 @@ public:
     //         if (!haveCubes) return;
     //
     //         // Cancel gravity
-    //         engine.applyForce(m_leftCube,  -engine.gravity() * engine.getMass(m_leftCube).diagonal(), physics::Basis::Inertial);
-    //         engine.applyForce(m_rightCube, -engine.gravity() * engine.getMass(m_rightCube).diagonal(), physics::Basis::Inertial);
+    //         engine.applyForce(m_leftCube,  -engine.gravity() * engine.getMass(m_leftCube).diagonal(), Basis::Inertial);
+    //         engine.applyForce(m_rightCube, -engine.gravity() * engine.getMass(m_rightCube).diagonal(), Basis::Inertial);
     //
     //         // First phase: move toward each other for 0.5 s with smooth accel/decel
     //         if (t <= m_moveDuration) {

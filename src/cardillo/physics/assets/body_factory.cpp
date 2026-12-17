@@ -41,26 +41,22 @@ entt::entity BodyFactory::addPointMass(World& sys, real_t mass, const Vector3r& 
     return e;
 }
 
-std::vector<entt::entity> BodyFactory::addSoftBody(World& sys, const std::string& objPath, real_t stiffness, real_t damping, const Vector3r& position, const Quaternion4r& orientation,
-                                                   const Vector3r& linearVelocity, const Vector3r& angularVelocity, real_t totalMass, real_t nodeRadius,
-                                                   collision::CollisionCoal* collision_mgr) {
+std::vector<entt::entity> BodyFactory::addSoftBody(World& sys, const SoftBodyDesc& desc, collision::CollisionCoal* collision_mgr) {
     std::vector<entt::entity> nodes;
     io::SoftBodyMesh sb;
-    if (!io::load_obj_softbody(objPath, sb)) {
-        std::printf("[SoftBody] Failed to load OBJ: %s\n", objPath.c_str());
-        return nodes;
-    }
+    if (!io::load_obj_softbody(desc.path(), sb)) throw std::runtime_error("addSoftBody: failed to load OBJ " + desc.path());
 
     const size_t N = sb.positions.size();
     if (N == 0) return nodes;
 
-    real_t nodeMass = (totalMass > (real_t)0) ? (totalMass / (real_t)N) : (real_t)0.02;
+    if (!desc.mass() || !(*desc.mass() > (real_t)0)) throw std::invalid_argument("addSoftBody: " + desc.path() + " needs a positive mass (SoftBodyDesc::mass)");
+    const real_t nodeMass = *desc.mass() / (real_t)N;
 
-    // The soft body moves rigidly at creation; its reference point is the mesh origin (angularVelocity in the body basis).
-    const BodyState state(Pose(position, orientation), linearVelocity, angularVelocity);
+    // The soft body moves rigidly at creation; its reference point is the mesh origin.
+    const BodyState& state = desc.state();
     nodes.reserve(N);
     for (const auto& B_r_CP : sb.positions) {  // node P relative to the mesh origin, body basis
-        entt::entity id = addPointMass(sys, nodeMass, state.pose().bodyPointToInertial(B_r_CP), state.pointVelocity(B_r_CP, Basis::Inertial), nodeRadius);
+        entt::entity id = addPointMass(sys, nodeMass, state.pose().bodyPointToInertial(B_r_CP), state.pointVelocity(B_r_CP, Basis::Inertial), desc.nodeRadius());
         nodes.push_back(id);
     }
 
@@ -70,7 +66,7 @@ std::vector<entt::entity> BodyFactory::addSoftBody(World& sys, const std::string
         if (i >= 0 && j >= 0 && (size_t)i < nodes.size() && (size_t)j < nodes.size()) {
             const entt::entity e1 = nodes[(size_t)i];
             const entt::entity e2 = nodes[(size_t)j];
-            ConstraintFactory::addLinearDistanceConstraint(sys, e1, e2, Vector3r::Zero(), Vector3r::Zero(), stiffness, damping);
+            ConstraintFactory::addDistance(sys, e1, e2, DistanceParams().stiffness(desc.stiffness()).damping(desc.damping()));
         }
     }
 

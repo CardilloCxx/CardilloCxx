@@ -14,7 +14,7 @@ public:
     LeaningTowerScene() = default;
     ~LeaningTowerScene() override = default;
 
-    void populate(cardillo::physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         using namespace cardillo;
 
         // Slender tower block half extents (x,y horizontal, z vertical)
@@ -27,7 +27,7 @@ public:
         // different epsilon in the scene config files.
         const real_t eps = (real_t)0.00001; // fine-tuned per config
 
-        physics::CubeShape blockShape{half};
+        CubeShape blockShape{half};
 
         real_t x = 0;
 
@@ -35,10 +35,7 @@ public:
             const real_t z = half.z() + (real_t)1.999 * half.z() * (real_t)k;
             x += (half.x() / (nLevels - k) ) - eps;
 
-            auto state = physics::BodyState(physics::Pose(Vector3r(x, 0.0, z)));
-            auto props = physics::RigidProps::withDensity(density);
-
-            auto entity = engine.addRigidBody(blockShape, state, props);
+            auto entity = engine.addRigidBody(blockShape, BodyState().position(Vector3r(x, 0.0, z)), RigidProps().density(density));
             if (k == 0) engine.makeStatic(entity);
         }
 
@@ -47,10 +44,7 @@ public:
             const real_t z = half.z() + (real_t)1.999 * half.z() * (real_t)k;
             x += (half.x() / (nLevels - k) ) + eps;
 
-            auto state = physics::BodyState(physics::Pose(Vector3r(x, 0.0, z)));
-            auto props = physics::RigidProps::withDensity(density);
-
-            auto entity = engine.addRigidBody(blockShape, state, props);
+            auto entity = engine.addRigidBody(blockShape, BodyState().position(Vector3r(x, 0.0, z)), RigidProps().density(density));
             if (k == 0) engine.makeStatic(entity);
         }
     }

@@ -48,7 +48,7 @@ class NetDetailedScene : public SceneBase {
    public:
     const char* sceneName() const override { return "net_detailed"; }
 
-    void populate(physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         const auto& cfg = engine.config();
 
         // ---- Wires and bundle: ROCCO 12/3/300 [1, 2]
@@ -99,12 +99,12 @@ class NetDetailedScene : public SceneBase {
             std::vector<std::pair<entt::entity, Vector3r>> bodies;
             for (const real_t y : {a, -a}) {
                 const Vector3r position(side * pinX, y, pinZ);
-                const entt::entity pin = engine.addRigidBody(physics::CapsuleShape(pinRadius, pinHalfLength), physics::BodyState(physics::Pose(position)), physics::RigidProps(0));
+                const entt::entity pin = engine.addStaticBody(CapsuleShape(pinRadius, pinHalfLength), BodyState().position(position));
                 (side > 0 ? m_rightPins : m_leftPins).push_back(pin);
                 bodies.emplace_back(pin, position);
                 for (const real_t z : {zLow - plateHalfExtents.z(), zHigh + plateHalfExtents.z()}) {
                     const Vector3r platePosition(side * pinX, y, z);
-                    bodies.emplace_back(engine.addRigidBody(physics::CubeShape(plateHalfExtents), physics::BodyState(physics::Pose(platePosition)), physics::RigidProps(0)), platePosition);
+                    bodies.emplace_back(engine.addStaticBody(CubeShape(plateHalfExtents), BodyState().position(platePosition)), platePosition);
                 }
             }
             if (side < 0) continue;
@@ -124,7 +124,7 @@ class NetDetailedScene : public SceneBase {
                   << "  link distance " << linkDistance << " m, saddle amplitude " << saddle << " m, clip mode " << model.clipMode << "\n";
     }
 
-    void updateScene(physics::PhysicsEngine& engine, real_t t) override {
+    void updateScene(PhysicsEngine& engine, real_t t) override {
         // Contact forces of the last step on the pins (the impulse acts on body 2 of a contact).
         Vector3r right = Vector3r::Zero();
         Vector3r left = Vector3r::Zero();

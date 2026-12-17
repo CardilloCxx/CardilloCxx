@@ -36,14 +36,11 @@ class TorsionalOscillatorScene : public SceneBase {
     // const real_t staticAngle{(real_t)2.5};
     const real_t staticAngle{(real_t)4.5};
 
-    void populate(physics::PhysicsEngine& engine) override {
-        using namespace cardillo;
+    void populate(PhysicsEngine& engine) override {
+        m_ground = engine.addStaticBody(SphereShape((real_t)0.01), BodyState());
 
-        m_ground = engine.addStaticBody(physics::SphereShape((real_t)0.01), physics::BodyState(physics::Pose(Vector3r::Zero())));
-
-        physics::BodyState state(physics::Pose(Vector3r(offset, 0, 0)));  // hinge axis through the inertial origin
-        m_bar = engine.addRigidBody(physics::CubeShape(halfExtents), state, physics::RigidProps(mass));
-        engine.disableCollisionBetween(m_ground, m_bar);
+        // hinge axis through the inertial origin
+        m_bar = engine.addRigidBody(CubeShape(halfExtents), BodyState().position(Vector3r(offset, 0, 0)), RigidProps().mass(mass));
 
         m_J = engine.getInertiaDiag(m_bar)(2) + mass * offset * offset;
         m_k = m_J * omega0 * omega0;
@@ -51,13 +48,13 @@ class TorsionalOscillatorScene : public SceneBase {
 
         // Hinge about the body z-axis through the point (-offset, 0, 0) of the bar, with a linear
         // torsional spring k (finite compliance of the joint x-row, which is the hinge axis).
-        engine.addHingeConstraint(m_ground, m_bar, physics::JointFrame::fromAxis(Vector3r(-offset, 0, 0), Vector3r::UnitZ(), m_bar), m_k);
+        engine.addHinge(m_ground, m_bar, JointFrame::fromAxis(Vector3r(-offset, 0, 0), Vector3r::UnitZ(), m_bar), HingeParams().axisStiffness(m_k).noCollision());
     }
 
     // The moment of step [t, t + h] is evaluated at the midpoint of the step, where the theta-point
     // of the spring force lies for theta = 1/2. The torque is given in body components; the body
     // z-axis is the hinge axis.
-    void updateScene(physics::PhysicsEngine& engine, real_t t) override { engine.applyMoment(m_bar, Vector3r(0, 0, moment(t + (real_t)0.5 * engine.timeStep())), physics::Basis::Body); }
+    void updateScene(PhysicsEngine& engine, real_t t) override { engine.applyMoment(m_bar, Vector3r(0, 0, moment(t + (real_t)0.5 * engine.timeStep())), Basis::Body); }
 
     real_t moment(real_t t) const { return m_M0 * std::sin(ratio * omega0 * t); }
 
@@ -68,7 +65,7 @@ class TorsionalOscillatorScene : public SceneBase {
     }
 
     // Rotation angle of the bar about the inertial z-axis in (-pi, pi]; unwrap it over the steps.
-    real_t wrappedAngle(physics::PhysicsEngine& engine) const {
+    real_t wrappedAngle(PhysicsEngine& engine) const {
         const Quaternion4r q = engine.getPose(m_bar).quaternion();
         const Vector3r ex = q * Vector3r::UnitX();
         return std::atan2(ex.y(), ex.x());

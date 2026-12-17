@@ -11,14 +11,12 @@ public:
     PainleveScene() = default;
     ~PainleveScene() override = default;
 
-    void populate(cardillo::physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         using namespace cardillo;
 
         const real_t groundHalfThickness = (real_t)0.01;
         const real_t groundHalfSize = (real_t)6000.0;
-        physics::CubeShape groundShape{Vector3r(groundHalfSize, groundHalfSize, groundHalfThickness)};
-        physics::BodyState groundState(physics::Pose(Vector3r(0.0,0.0,-groundHalfThickness), Quaternion4r::Identity()));
-        engine.addStaticBody(groundShape, groundState);
+        engine.addStaticBody(CubeShape(Vector3r(groundHalfSize, groundHalfSize, groundHalfThickness)), BodyState().position(Vector3r(0.0, 0.0, -groundHalfThickness)));
 
         const real_t mass = (real_t)1.0;
         const real_t J = (real_t)(mass * (1.0 / 3.0));
@@ -28,13 +26,11 @@ public:
         // const real_t R = thickness * (real_t)0.5;
         // const real_t z_com = l * std::sin(-phi) + R; 
         // const Vector3r position(0.0, 0.0, z_com);
-        // physics::CapsuleShape rodShape{thickness * (real_t)0.5, l};
+        // CapsuleShape rodShape{thickness * (real_t)0.5, l};
         // const Quaternion4r capsuleOrientation(Eigen::AngleAxis<real_t>(M_PI_2 -phi, Vector3r::UnitY()));
         // const real_t v0 = (real_t)30.0;
         // const Vector3r linearVelocity(v0, 0.0, 0.0);
-        // physics::BodyState state(physics::Pose(position, capsuleOrientation), linearVelocity, Vector3r::Zero());
-        // physics::RigidProps props; props.mass = mass; props.friction = friction;
-        // auto rod = engine.addRigidBody(rodShape, state, props);
+        // auto rod = engine.addRigidBody(rodShape, BodyState().position(position).orientation(capsuleOrientation).velocity(linearVelocity), RigidProps().mass(mass).friction(friction));
         // engine.ecs().get<World::C_InertiaDiag>(rod).I = Vector3r(J, J, J);
         // engine.track(rod, "painleve_rod");
 
@@ -58,13 +54,12 @@ public:
                 const real_t R = thickness * (real_t)0.5;
                 const real_t z_com = l * std::sin(curr_phi) + R; 
                 const Vector3r position(x, y, z_com);
-                physics::CapsuleShape rodShape{thickness * (real_t)0.5, l};
+                CapsuleShape rodShape{thickness * (real_t)0.5, l};
                 const Quaternion4r capsuleOrientation(Eigen::AngleAxis<real_t>(M_PI_2 -curr_phi, Vector3r::UnitY()));
                 const real_t v0 = (real_t)30.0;
                 const Vector3r linearVelocity(-v0, 0.0, 0.0);
-                physics::BodyState state(physics::Pose(position, capsuleOrientation), linearVelocity, Vector3r::Zero());
-                physics::RigidProps props; props.mass = mass; props.friction = curr_friction;
-                auto rod = engine.addRigidBody(rodShape, state, props);
+                const BodyState state = BodyState().position(position).orientation(capsuleOrientation).velocity(linearVelocity);
+                auto rod = engine.addRigidBody(rodShape, state, RigidProps().mass(mass).friction(curr_friction));
                 engine.ecs().get<C_InertiaDiag>(rod).I = Vector3r(J, J, J);
                 engine.track(rod, "painleve_rod_fric_" + std::to_string(curr_friction) + "_phi_" + std::to_string(curr_phi));
             }

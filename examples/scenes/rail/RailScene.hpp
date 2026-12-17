@@ -12,25 +12,23 @@ public:
     RailScene() = default;
     ~RailScene() override = default;
 
-    void populate(cardillo::physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         using namespace cardillo;
 
         // Ground plane (thin cube)
-    const real_t groundHalfThickness = (real_t)0.01;
-    const real_t groundHalfSize = (real_t)50.0;
-    physics::CubeShape groundShape{Vector3r(groundHalfSize, groundHalfSize, groundHalfThickness)};
-    physics::BodyState groundState(physics::Pose(Vector3r(0.0, 0.0, -groundHalfThickness), Quaternion4r::Identity()));
-    engine.addStaticBody(groundShape, groundState);
+        const real_t groundHalfThickness = (real_t)0.01;
+        const real_t groundHalfSize = (real_t)50.0;
+        engine.addStaticBody(CubeShape(Vector3r(groundHalfSize, groundHalfSize, groundHalfThickness)), BodyState().position(Vector3r(0.0, 0.0, -groundHalfThickness)));
 
         // Rail mesh as a static obstacle (long rail)
-    engine.addStaticBody(physics::MeshShape(std::string(CARDILLO_SOURCE_DIR) + "/res/meshes/rail.obj"), physics::BodyState(physics::Pose(Vector3r(0,0,0)))); // static
+        engine.addStaticBody(MeshShape(std::string(CARDILLO_SOURCE_DIR) + "/res/meshes/rail.obj"), BodyState());
 
         // Wheel mesh as a dynamic rigid body
         const Vector3r linearVel(0.0, -1.0, 0.0);
         const real_t wheelRadius = (real_t)0.5;
         const real_t trackRadius = (real_t)10.0;
         const Vector3r angularVel(-linearVel.y() / wheelRadius, 0.0,  -linearVel.y() / trackRadius);
-    physics::BodyState s(physics::Pose(Vector3r(-0.075, 0.0, 0.575), Quaternion4r::Identity()), linearVel, angularVel);
-    engine.addRigidBody(physics::MeshShape(std::string(CARDILLO_SOURCE_DIR) + "/res/meshes/train_wheel.obj"), s, physics::RigidProps((real_t)5.0));
+        const BodyState s = BodyState().position(Vector3r(-0.075, 0.0, 0.575)).velocity(linearVel).angularVelocity(angularVel);
+        engine.addRigidBody(MeshShape(std::string(CARDILLO_SOURCE_DIR) + "/res/meshes/train_wheel.obj"), s, RigidProps().mass((real_t)5.0));
     }
 };

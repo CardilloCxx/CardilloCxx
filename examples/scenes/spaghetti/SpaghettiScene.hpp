@@ -15,7 +15,7 @@ public:
     SpaghettiScene()  = default;
     ~SpaghettiScene() = default;
 
-    void populate(physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         using namespace cardillo;
         using namespace misc;
 
@@ -39,15 +39,15 @@ public:
             const real_t wallCenterZ = floorZ + floorHalfZ + wallHalfZ;
             
             // Floor
-            engine.addStaticBody(physics::CubeShape{floorHalfExtents}, physics::BodyState(physics::Pose(Vector3r(0, 0, floorZ))));
+            engine.addStaticBody(CubeShape{floorHalfExtents}, BodyState().position(Vector3r(0, 0, floorZ)));
             // +Y wall (back)
-            engine.addStaticBody(physics::CubeShape{wallHalfExtentsY}, physics::BodyState(physics::Pose(Vector3r(0,  wallOffset, wallCenterZ))));
+            engine.addStaticBody(CubeShape{wallHalfExtentsY}, BodyState().position(Vector3r(0,  wallOffset, wallCenterZ)));
             // -Y wall (front)
-            engine.addStaticBody(physics::CubeShape{wallHalfExtentsY}, physics::BodyState(physics::Pose(Vector3r(0, -wallOffset, wallCenterZ))));
+            engine.addStaticBody(CubeShape{wallHalfExtentsY}, BodyState().position(Vector3r(0, -wallOffset, wallCenterZ)));
             // +X wall (right)
-            engine.addStaticBody(physics::CubeShape{wallHalfExtentsX}, physics::BodyState(physics::Pose(Vector3r( wallOffset, 0, wallCenterZ))));
+            engine.addStaticBody(CubeShape{wallHalfExtentsX}, BodyState().position(Vector3r( wallOffset, 0, wallCenterZ)));
             // -X wall (left)
-            engine.addStaticBody(physics::CubeShape{wallHalfExtentsX}, physics::BodyState(physics::Pose(Vector3r(-wallOffset, 0, wallCenterZ))));
+            engine.addStaticBody(CubeShape{wallHalfExtentsX}, BodyState().position(Vector3r(-wallOffset, 0, wallCenterZ)));
         }
 
         // Cooked spaghetti properties.
@@ -59,9 +59,7 @@ public:
         const real_t rho = (real_t)1050.0; // kg/m^3 (water-ish density)
 
         // Capsule-shaped beam bodies.
-        const auto section = physics::BeamCrossSection::round(r);
-        auto springs = physics::BeamSpringParams::fromMaterial(E, nu);
-        springs.setDampingFromFactor(1.0);
+        const auto section = BeamCrossSection::round(r);
 
         // Grid layout above the bowl; discard points outside inner radius.
         const real_t bowlInnerRadius = (real_t)0.075; // 7.5 cm inner radius
@@ -70,16 +68,12 @@ public:
         const int    halfCount       = 10;
         const size_t segments = 64;
 
-        physics::RigidProps props = physics::RigidProps::withDensity(rho);
+        const BeamDesc desc = BeamDesc(section).springs(BeamSprings::fromMaterial(E, nu).damping(1.0)).segments(segments).props(RigidProps().density(rho));
 
         for (int ix = -halfCount; ix <= halfCount; ++ix) {
             for (int iy = -halfCount; iy <= halfCount; ++iy) {
-
-
                 Vector3r randomVec = Vector3r::Random();
                 randomVec.normalize();
-
-                physics::BodyState stateDefaults(physics::Pose(Vector3r::Zero(), Quaternion4r::Identity()), randomVec * 0.001);
 
                 const real_t x = (real_t)ix * spacing;
                 const real_t y = (real_t)iy * spacing;
@@ -92,12 +86,11 @@ public:
                 const Vector3r pBot = pTop + Vector3r(0, 0, -L);
                 LinearSpline spline(pTop, pBot);
 
-                auto ends = engine.createBeam(spline, section, springs, stateDefaults, props, segments);
-                m_spaghettiEnds.push_back(ends);
+                m_spaghettiEnds.push_back(engine.createBeam(spline, BeamDesc(desc).state(BodyState().velocity(randomVec * 0.001))));
             }
         }
     }
 
 private:
-    std::vector<std::pair<entt::entity, entt::entity>> m_spaghettiEnds;
+    std::vector<BeamEnds> m_spaghettiEnds;
 };

@@ -7,10 +7,17 @@ a :cpp:class:`ConstraintFactory <cardillo::physics::ConstraintFactory>` inserts
 a :cpp:struct:`ConstraintPattern <cardillo::physics::ConstraintPattern>` into the world's constraint list, and marks the
 world structure dirty so the next ``step()`` rebuilds the solver matrices.
 
-All factory methods return a ``size_t`` constraint index. Keep this index if
-you need to drive the constraint velocity at runtime with
-``setConstraintScalarVelocity`` / ``setConstraintLinearVelocity`` /
-:cpp:func:`PhysicsEngine::setConstraintAngularVelocity <cardillo::physics::PhysicsEngine::setConstraintAngularVelocity>`.
+All factory methods return a :cpp:struct:`JointId <cardillo::physics::JointId>`. Keep it if
+you need to drive the joint at runtime with
+``setJointScalarVelocity`` / ``setJointLinearVelocity`` /
+:cpp:func:`PhysicsEngine::setJointAngularVelocity <cardillo::physics::PhysicsEngine::setJointAngularVelocity>`.
+
+Optional parameters are passed as a parameter struct with chained setters
+(``DistanceParams``, ``FixedParams``, ``HingeParams``, ``TranslationalParams``,
+``RotationalParams``, ``JointParams``; ``physics/api/joint_params.hpp``). All of
+them have ``noCollision()``, which disables collisions between the two bodies of
+the joint (the same as :cpp:func:`PhysicsEngine::disableCollision <cardillo::physics::PhysicsEngine::disableCollision>`);
+it throws for a joint to the inertial frame.
 
 .. contents:: On this page
    :local:
@@ -94,58 +101,47 @@ Delassus operator directly; no special casing needed.
 Constraint types
 ----------------
 
-addLinearDistanceConstraint
-~~~~~~~~~~~~~~~~~~~~~~~~~~~
+addDistance
+~~~~~~~~~~~
 
 Maintains the Euclidean distance between two attachment points (one on each
-body) at its value at construction time. This is a single scalar constraint
-row (1 DOF).
+body). This is a single scalar constraint row (1 DOF).
 
 .. code-block:: cpp
 
-     size_t idx = engine.addLinearDistanceConstraint(
-       entt::entity a,                      // body A (or entt::null for the inertial frame)
-       entt::entity b,                      // body B
-       Vector3r rA_local = Vector3r::Zero(), // attachment offset in body A frame
-       Vector3r rB_local = Vector3r::Zero(), // attachment offset in body B frame
-       real_t stiffness  = infinity,         // spring stiffness (N/m); inf = hard
-       real_t damping    = 0.0              // damper coefficient (Ns/m)
-   );
+   JointId id = engine.addDistance(a, b,         // body b may be a static anchor
+       DistanceParams()
+           .at1(B1_r_C1P1)   // attachment relative to the center of mass of a, body basis (default 0)
+           .at2(B2_r_C2P2)   // attachment relative to the center of mass of b, body basis (default 0)
+           .stiffness(k)     // N/m, infinite (hard) if not set
+           .damping(d)       // Ns/m
+           .length(l));      // rest length, the initial distance if not set
 
    // Hard cable between body centres
-   engine.addLinearDistanceConstraint(a, b);
+   engine.addDistance(a, b);
 
    // Soft spring at offset attachment points
-   engine.addLinearDistanceConstraint(a, b,
-       Vector3r(0, 0, 0.5),   // attach at top of A
-       Vector3r(0, 0, -0.5),  // attach at bottom of B
-       1e4,                   // 10 kN/m
-       50.0                   // 50 Ns/m damping
-   );
+   engine.addDistance(a, b, DistanceParams().at1(Vector3r(0, 0, 0.5)).at2(Vector3r(0, 0, -0.5)).stiffness(1e4).damping(50.0));
 
-The rest length ``L₀`` is computed at construction from the initial distance
-between the two attachment points. Drive the constraint with a constant scalar
-velocity using :cpp:func:`PhysicsEngine::setConstraintScalarVelocity <cardillo::physics::PhysicsEngine::setConstraintScalarVelocity>`.
+Drive the rest length with a constant rate using
+:cpp:func:`PhysicsEngine::setJointScalarVelocity <cardillo::physics::PhysicsEngine::setJointScalarVelocity>`.
 
-addRigidConstraint
-~~~~~~~~~~~~~~~~~~
+addFixed
+~~~~~~~~
 
-Fully welds body ``b`` to body ``a`` (or to the inertial frame when ``b`` is
-``entt::null``). Equivalent to locking all 6 DOF (3 translation + 3 rotation)
-with infinite stiffness. The joint position is taken as body ``a``'s current
-position at call time.
+Fully welds two bodies (or body ``a`` to the inertial frame when ``b`` is
+``entt::null``). Locks all 6 DOF (3 translation + 3 rotation) with infinite
+stiffness. The joint frame is at the center of mass of ``a`` at call time, with
+the inertial basis.
 
 .. code-block:: cpp
 
-  size_t idx = engine.addRigidConstraint(
-       entt::entity a,             // reference body (or entt::null for the inertial frame)
-       entt::entity b = entt::null // body to pin (null → pins 'a' to the inertial frame)
-   );
+   engine.addFixed(wall, bracket);                                  // weld bracket to wall
+   engine.addFixed(post);                                           // pin post to the inertial frame
+   engine.addFixed(beamEnds.root, carriage, FixedParams().noCollision());
 
-   engine.addRigidConstraint(wall, bracket); // weld bracket to wall
-
-addHingeConstraint
-~~~~~~~~~~~~~~~~~~
+addHinge
+~~~~~~~~
 
 The most commonly used joint. Allows rotation around a single axis (the
 x-column of ``frame.A_RJ``) while locking all other DOF. An optional torsional
@@ -163,51 +159,20 @@ against the closed-form solution) uses a hinge spring with rotations of more tha
 
 .. code-block:: cpp
 
-   size_t idx = engine.addHingeConstraint(
-       entt::entity a,                              // first body
-       entt::entity b,                              // second body (or entt::null)
-       const JointFrame& frame,                     // pivot + hinge axis
-       real_t K_axis  = 0.0,                        // torsional spring (Nm/rad)
-       real_t D_axis  = 0.0,                        // torsional damping (Nms/rad)
-       Vector3r K_trans = Vector3r::Constant(inf),  // translational stiffness
-       Vector3r D_trans = Vector3r::Zero()          // translational damping
-   );
+   JointId id = engine.addHinge(a, b, frame,     // b may be entt::null (inertial frame)
+       HingeParams()
+           .axisStiffness(K_axis)               // torsional spring (Nm/rad), free if not set
+           .axisDamping(D_axis)                 // torsional damping (Nms/rad)
+           .translationStiffness(K_trans)       // N/m per joint axis, infinite (rigid) if not set
+           .translationDamping(D_trans));       // Ns/m per joint axis
 
-Parameters:
-
-.. list-table::
-   :header-rows: 1
-   :widths: 22 18 60
-
-   * - Parameter
-     - Default
-     - Meaning
-   * - ``a``, ``b``
-     - auto
-     - The two bodies. Pass ``entt::null`` for ``b`` to pin body ``a`` to the
-       inertial frame (useful for rollers, wall-mounted hinges, etc.).
-   * - ``frame``
-     - required
-     - Defines the pivot position and the hinge axis (col 0 of
-       ``A_RJ``). Build it with ``JointFrame::fromAxis(pivot, axis)``.
-   * - ``K_axis``
-     - ``0``
-     - Torsional spring stiffness around the hinge axis (Nm/rad). ``0`` = free
-       hinge; use a large value (e.g. 1e4) for a stiff rotational spring.
-   * - ``D_axis``
-     - ``0``
-     - Torsional damping around the hinge axis (Nms/rad). Light damping (e.g.
-       0.1–1.0) prevents energy build-up in long simulations.
-   * - ``K_trans``
-     - ``inf`` × 3
-     - Translational spring stiffness in all three joint-frame directions (N/m).
-       Default infinite = rigid; lower values create a compliant pivot.
-   * - ``D_trans``
-     - ``(0, 0, 0)``
-     - Translational damping (Ns/m).
+``frame`` defines the pivot position and the hinge axis (column 0 of ``A_RJ``);
+build it with ``JointFrame::fromAxis(pivot, axis)``. Light axis damping (e.g.
+0.1–1.0) prevents energy build-up in long simulations; lower translational
+stiffness makes a compliant pivot.
 
 .. note::
-   Internally ``addHingeConstraint`` creates a ``TranslationRotationConstraint``
+   Internally ``addHinge`` creates a ``TranslationRotationConstraint``
    with ``K_rot = (K_axis, inf, inf)``. The infinite stiffness on the two
    transverse rotation axes is what locks out all rotations except the hinge
    axis.
@@ -216,68 +181,51 @@ Parameters:
 
    // Free hinge at the inertial origin, rotating around Y
    JointFrame frame = JointFrame::fromAxis(Vector3r::Zero(), Vector3r::UnitY());
-   engine.addHingeConstraint(base, arm, frame);
+   engine.addHinge(base, arm, frame);
 
    // Spring hinge with damping; mimics a torsional rubber bushing
-   engine.addHingeConstraint(base, arm, frame, 200.0, 5.0);
+   engine.addHinge(base, arm, frame, HingeParams().axisStiffness(200.0).axisDamping(5.0));
 
    // Wall-mounted roller (body pinned to the inertial frame)
-   engine.addHingeConstraint(roller, entt::null,
-       JointFrame::fromAxis(rollerCenter, Vector3r::UnitY()),
-       0.0, 0.001);  // near-frictionless rotation
+   engine.addHinge(roller, entt::null, JointFrame::fromAxis(rollerCenter, Vector3r::UnitY()), HingeParams().axisDamping(0.001));
 
-addTranslationalConstraint
-~~~~~~~~~~~~~~~~~~~~~~~~~~~
+addTranslational
+~~~~~~~~~~~~~~~~
 
 Locks all translational DOF while leaving all three rotational DOF free
-(a ball-in-socket joint with translation removed).
+(a ball-in-socket joint).
 
 .. code-block:: cpp
 
-   size_t idx = engine.addTranslationalConstraint(
-       entt::entity a,
-       entt::entity b,
-       const JointFrame& frame,
-       Vector3r K_trans = Vector3r::Constant(infinity),
-       Vector3r D_trans = Vector3r::Zero()
-   );
+   JointId id = engine.addTranslational(a, b, frame,
+       TranslationalParams().stiffness(K_trans).damping(D_trans));  // default: rigid, undamped
 
-This is a ``TranslationRotationConstraint`` with ``K_rot = (0, 0, 0)`` and
-``K_trans`` set to the given values.
-
-addRotationConstraint
-~~~~~~~~~~~~~~~~~~~~~
+addRotational
+~~~~~~~~~~~~~
 
 Locks all rotational DOF while leaving all three translational DOF free.
 
 .. code-block:: cpp
 
-   size_t idx = engine.addRotationConstraint(
-       entt::entity a,
-       entt::entity b,
-       const JointFrame& frame,
-       Vector3r K_rot = Vector3r::Constant(infinity),
-       Vector3r D_rot = Vector3r::Zero()
-   );
+   JointId id = engine.addRotational(a, b, frame,
+       RotationalParams().stiffness(K_rot).damping(D_rot));  // default: rigid, undamped
 
-addTranslationRotationConstraint
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+addJoint
+~~~~~~~~
 
 The generic 6-DOF spring-damper joint from which all the specialised joints
 above are derived. Each of the six DOF (3 translation, 3 rotation, all in the
-joint frame) can be independently stiffened or left free.
+joint frame) can be independently stiffened or left free. Default: translation
+rigid, rotation free.
 
 .. code-block:: cpp
 
-   size_t idx = engine.addTranslationRotationConstraint(
-       entt::entity a,
-       entt::entity b,
-       const JointFrame& frame,
-       Vector3r K_trans = Vector3r::Constant(infinity),  // [Kx, Ky, Kz] N/m
-       Vector3r D_trans = Vector3r::Zero(),               // [Dx, Dy, Dz] Ns/m
-       Vector3r K_rot   = Vector3r::Zero(),               // [Krx, Kry, Krz] Nm/rad
-       Vector3r D_rot   = Vector3r::Zero()                // [Drx, Dry, Drz] Nms/rad
-   );
+   JointId id = engine.addJoint(a, b, frame,
+       JointParams()
+           .translationStiffness(K_trans)   // [Kx, Ky, Kz] N/m
+           .translationDamping(D_trans)     // [Dx, Dy, Dz] Ns/m
+           .rotationStiffness(K_rot)        // [Krx, Kry, Krz] Nm/rad
+           .rotationDamping(D_rot));        // [Drx, Dry, Drz] Nms/rad
 
 All six stiffness and damping components are expressed in the **joint frame**
 (the frame defined by ``frame.A_RJ``):
@@ -293,15 +241,10 @@ Example: a 3-DOF translational spring (compliant joint, rotation free):
 
 .. code-block:: cpp
 
-   engine.addTranslationRotationConstraint(a, b, frame,
-       Vector3r(1e3, 1e3, 1e3),  // 1 kN/m in all directions
-       Vector3r(10, 10, 10),     // 10 Ns/m damping
-       Vector3r::Zero(),         // no rotational stiffness
-       Vector3r::Zero()
-   );
+   engine.addJoint(a, b, frame, JointParams().translationStiffness(Vector3r::Constant(1e3)).translationDamping(Vector3r::Constant(10)));
 
-addBeamConstraint
-~~~~~~~~~~~~~~~~~
+addBeamJoint
+~~~~~~~~~~~~
 
 Connects two beam-segment entities with the Cosserat-rod spring model.
 This is called automatically by ``createBeam``; you only need it when
@@ -309,42 +252,36 @@ assembling beam chains manually.
 
 .. code-block:: cpp
 
-   size_t idx = engine.addBeamConstraint(
-       entt::entity a,
-       entt::entity b,
-       const BeamSpringParams& springs,
-       const BeamCrossSection& section
-   );
+   JointId id = engine.addBeamJoint(a, b, springs, section);
 
-See :doc:`beams` for full documentation of :cpp:struct:`BeamSpringParams <cardillo::physics::BeamSpringParams>` and
+See :doc:`beams` for full documentation of :cpp:struct:`BeamSprings <cardillo::physics::BeamSprings>` and
 :cpp:struct:`BeamCrossSection <cardillo::physics::BeamCrossSection>`.
 
-Driving constraint velocities at runtime
------------------------------------------
+Driving joints at runtime
+-------------------------
 
-Three setters let you prescribe a target velocity for a constraint pattern.
-They are typically called inside ``SceneBase::updateScene``.
+Three setters prescribe a rate for the rows of a joint (its target moves at
+this rate). They are typically called inside ``SceneBase::updateScene``.
 
 .. code-block:: cpp
 
-   // Single scalar velocity (for LinearDistanceConstraint)
-   engine.setConstraintScalarVelocity(idx, v);
+   // Scalar rate (addDistance: the rest length shrinks at rate v)
+   engine.setJointScalarVelocity(id, v);
 
-   // Linear velocity in joint frame (for TranslationRotationConstraint)
-   engine.setConstraintLinearVelocity(idx, Vector3r(vx, vy, vz));
+   // Translational rate in the joint frame
+   engine.setJointLinearVelocity(id, Vector3r(vx, vy, vz));
 
-   // Angular velocity in joint frame
-   engine.setConstraintAngularVelocity(idx, Vector3r(wx, wy, wz));
+   // Angular rate in the joint frame
+   engine.setJointAngularVelocity(id, Vector3r(wx, wy, wz));
 
 Example: prismatic actuator extending at 0.1 m/s along the joint x-axis:
 
 .. code-block:: cpp
 
-   size_t prismatic = engine.addTranslationalConstraint(base, slider,
-       JointFrame::fromAxis(anchorPos, Vector3r::UnitX()));
+   JointId prismatic = engine.addTranslational(base, slider, JointFrame::fromAxis(anchorPos, Vector3r::UnitX()));
 
    // In updateScene:
-   engine.setConstraintLinearVelocity(prismatic, Vector3r(0.1, 0, 0));
+   engine.setJointLinearVelocity(prismatic, Vector3r(0.1, 0, 0));
 
 Quick constraint-type reference
 ---------------------------------
@@ -356,24 +293,24 @@ Quick constraint-type reference
    * - Method
      - DOF locked
      - Typical use
-   * - :cpp:func:`PhysicsEngine::addRigidConstraint <cardillo::physics::PhysicsEngine::addRigidConstraint>`
+   * - :cpp:func:`PhysicsEngine::addFixed <cardillo::physics::PhysicsEngine::addFixed>`
      - 6 / 6
      - Weld two bodies together.
-   * - :cpp:func:`PhysicsEngine::addHingeConstraint <cardillo::physics::PhysicsEngine::addHingeConstraint>`
+   * - :cpp:func:`PhysicsEngine::addHinge <cardillo::physics::PhysicsEngine::addHinge>`
      - 5 / 6
      - Revolute joint (door hinge, wheel axle, pendulum pin).
-   * - :cpp:func:`PhysicsEngine::addTranslationalConstraint <cardillo::physics::PhysicsEngine::addTranslationalConstraint>`
+   * - :cpp:func:`PhysicsEngine::addTranslational <cardillo::physics::PhysicsEngine::addTranslational>`
      - 3 trans / 3
-     - Lock position, allow free rotation (ball socket without translation).
-   * - :cpp:func:`PhysicsEngine::addRotationConstraint <cardillo::physics::PhysicsEngine::addRotationConstraint>`
+     - Lock position, allow free rotation (ball socket).
+   * - :cpp:func:`PhysicsEngine::addRotational <cardillo::physics::PhysicsEngine::addRotational>`
      - 3 rot / 3
-     - Lock orientation, allow free translation (prismatic guide).
-   * - :cpp:func:`PhysicsEngine::addTranslationRotationConstraint <cardillo::physics::PhysicsEngine::addTranslationRotationConstraint>`
+     - Lock orientation, allow free translation.
+   * - :cpp:func:`PhysicsEngine::addJoint <cardillo::physics::PhysicsEngine::addJoint>`
      - configurable
      - Generic spring-damper joint with full per-axis control.
-   * - :cpp:func:`PhysicsEngine::addLinearDistanceConstraint <cardillo::physics::PhysicsEngine::addLinearDistanceConstraint>`
+   * - :cpp:func:`PhysicsEngine::addDistance <cardillo::physics::PhysicsEngine::addDistance>`
      - 1 (distance)
      - Inextensible cable or spring between two attachment points.
-   * - :cpp:func:`PhysicsEngine::addBeamConstraint <cardillo::physics::PhysicsEngine::addBeamConstraint>`
+   * - :cpp:func:`PhysicsEngine::addBeamJoint <cardillo::physics::PhysicsEngine::addBeamJoint>`
      - 6 (compliant)
      - Cosserat-rod link between two beam segments.

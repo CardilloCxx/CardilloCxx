@@ -11,13 +11,11 @@ public:
     SpherePackingScene() = default;
     ~SpherePackingScene() override = default;
 
-    void populate(cardillo::physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         using namespace cardillo;
 
     // Ground plane (static)
-    physics::PlaneShape groundShape{Vector3r(0,0,1), Vector3r(0,1,0), (real_t)6.0, (real_t)6.0};
-    physics::BodyState groundState(physics::Pose(Vector3r::Zero()));
-    engine.addStaticBody(groundShape, groundState);
+        engine.addStaticBody(PlaneShape(Vector3r(0, 0, 1), Vector3r(0, 1, 0), (real_t)6.0, (real_t)6.0), BodyState());
 
         const real_t r = 0.075;
         const real_t dia = 2.0 * r;
@@ -41,21 +39,17 @@ public:
         // Add three walls around the base of the pyramid
         const real_t wall_thickness = 0.1;
         {
-            physics::CubeShape wall1Shape{Vector3r((rows * dia) / 2.0 + r, wall_thickness / 2.0, (dia * std::sqrt(6.0)) / 3.0)};
-            physics::BodyState wall1State(physics::Pose(Vector3r((rows * dia) / 2.0 - r, -wall_thickness / 2.0 - r, (dia * std::sqrt(6.0)) / 6.0), Quaternion4r(Eigen::AngleAxis<real_t>(0.0, Vector3r::UnitZ()))));
-            physics::RigidProps wall1Props; engine.addRigidBody(wall1Shape, wall1State, wall1Props);
+            const CubeShape wallShape(Vector3r((rows * dia) / 2.0 + r, wall_thickness / 2.0, (dia * std::sqrt(6.0)) / 3.0));
+            const Vector3r wall1Center((rows * dia) / 2.0 - r, -wall_thickness / 2.0 - r, (dia * std::sqrt(6.0)) / 6.0);
+            engine.addStaticBody(wallShape, BodyState().position(wall1Center).orientation(Quaternion4r(Eigen::AngleAxis<real_t>(0.0, Vector3r::UnitZ()))));
 
-            physics::CubeShape wall2Shape{Vector3r((rows * dia) / 2.0 + r, wall_thickness / 2.0, (dia * std::sqrt(6.0)) / 3.0)};
             Vector3r wall2Center = Vector3r((rows * dia) / 4.0 - r, (rows * dia * std::sqrt(3.0)) / 4.0 + wall_thickness / 2.0 + r, (dia * std::sqrt(6.0)) / 6.0);
             wall2Center -= Vector3r(std::cos(M_PI / 3.0) * 1.25 * r, std::sin(M_PI / 3.0) * 1.25 * r, 0.0);
-            physics::BodyState wall2State(physics::Pose(wall2Center, Quaternion4r(Eigen::AngleAxis<real_t>(M_PI / 3.0, Vector3r::UnitZ()))));
-            physics::RigidProps wall2Props; engine.addRigidBody(wall2Shape, wall2State, wall2Props);
+            engine.addStaticBody(wallShape, BodyState().position(wall2Center).orientation(Quaternion4r(Eigen::AngleAxis<real_t>(M_PI / 3.0, Vector3r::UnitZ()))));
 
-            physics::CubeShape wall3Shape{Vector3r((rows * dia) / 2.0 + r, wall_thickness / 2.0, (dia * std::sqrt(6.0)) / 3.0)};
             Vector3r wall3Center = Vector3r((rows * dia) * 3.0 / 4.0 - r / 2.0, (rows * dia * std::sqrt(3.0)) / 4.0 - wall_thickness / 2.0 - r, (dia * std::sqrt(6.0)) / 6.0);
             wall3Center += Vector3r(std::cos(M_PI / 3.0) * r * 1.25, std::sin(M_PI / 3.0) * r * 1.25, 0.0);
-            physics::BodyState wall3State(physics::Pose(wall3Center, Quaternion4r(Eigen::AngleAxis<real_t>(-M_PI / 3.0, Vector3r::UnitZ()))));
-            physics::RigidProps wall3Props; engine.addRigidBody(wall3Shape, wall3State, wall3Props);
+            engine.addStaticBody(wallShape, BodyState().position(wall3Center).orientation(Quaternion4r(Eigen::AngleAxis<real_t>(-M_PI / 3.0, Vector3r::UnitZ()))));
         }
 
         // // Add a heavy point mass above to drop into pyramid
@@ -63,8 +57,8 @@ public:
 
         // add cube that flies in from the side with rotation
         engine.addRigidBody(
-            physics::CubeShape{Vector3r(0.25, 0.25, 0.25)},
-            physics::BodyState{physics::Pose(Vector3r(-2.0, 0.0, 1.25), Quaternion4r::Identity()), Vector3r(10.0, 0.0, 0.0), Vector3r(40.0, 10.0, 70.0)},
-            physics::RigidProps::withDensity(2000.0));
+            CubeShape{Vector3r(0.25, 0.25, 0.25)},
+            BodyState().position(Vector3r(-2.0, 0.0, 1.25)).velocity(Vector3r(10.0, 0.0, 0.0)).angularVelocity(Vector3r(40.0, 10.0, 70.0)),
+            RigidProps().density(2000.0));
     }
 };

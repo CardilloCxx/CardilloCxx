@@ -11,7 +11,7 @@ class BilliardScene : public SceneBase {
    public:
     const char* sceneName() const override { return "billiard"; }
 
-    void populate(physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         using namespace cardillo;
 
         engine.setGravity(Vector3r(0, 0, -9.81));
@@ -19,18 +19,18 @@ class BilliardScene : public SceneBase {
         // Simple rectangular table top.
         const Vector3r tableHalfExtents((real_t)0.99, (real_t)0.495, (real_t)0.05);
         const Vector3r tableCenter((real_t)0.0, (real_t)0.0, (real_t)0.71);
-        engine.addStaticBody(physics::CubeShape(tableHalfExtents), physics::BodyState(physics::Pose(tableCenter)));
+        engine.addStaticBody(CubeShape(tableHalfExtents), BodyState().position(tableCenter));
 
         const real_t railThickness = (real_t)0.02;
         const real_t railZ = tableCenter.z() + tableHalfExtents.z() + (real_t)0.02;
 
         const Vector3r longRailExtents(tableHalfExtents.x(), railThickness, (real_t)0.05);
-        engine.addStaticBody(physics::CubeShape(longRailExtents), physics::BodyState(physics::Pose(Vector3r(0.0, tableHalfExtents.y() + railThickness, railZ))));
-        engine.addStaticBody(physics::CubeShape(longRailExtents), physics::BodyState(physics::Pose(Vector3r(0.0, -(tableHalfExtents.y() + railThickness), railZ))));
+        engine.addStaticBody(CubeShape(longRailExtents), BodyState().position(Vector3r(0.0, tableHalfExtents.y() + railThickness, railZ)));
+        engine.addStaticBody(CubeShape(longRailExtents), BodyState().position(Vector3r(0.0, -(tableHalfExtents.y() + railThickness), railZ)));
 
         const Vector3r shortRailExtents(railThickness, tableHalfExtents.y(), (real_t)0.05);
-        engine.addStaticBody(physics::CubeShape(shortRailExtents), physics::BodyState(physics::Pose(Vector3r(tableHalfExtents.x() + railThickness, 0.0, railZ))));
-        engine.addStaticBody(physics::CubeShape(shortRailExtents), physics::BodyState(physics::Pose(Vector3r(-(tableHalfExtents.x() + railThickness), 0.0, railZ))));
+        engine.addStaticBody(CubeShape(shortRailExtents), BodyState().position(Vector3r(tableHalfExtents.x() + railThickness, 0.0, railZ)));
+        engine.addStaticBody(CubeShape(shortRailExtents), BodyState().position(Vector3r(-(tableHalfExtents.x() + railThickness), 0.0, railZ)));
 
         const real_t ballRadius = (real_t)0.0285;
         const real_t ballSpacing = (real_t)2.0 * ballRadius;
@@ -39,6 +39,8 @@ class BilliardScene : public SceneBase {
         const Vector3r rackOrigin((real_t)0.0, (real_t)0.0, tableTopZ);
         const int rows = 5;
         const real_t rowSpacingY = ballSpacing * (real_t)0.8660254037844386; // sqrt(3)/2
+
+        const RigidProps ballProps = RigidProps().density((real_t)1700.0).friction((real_t)0.15).restitution((real_t)0.9, (real_t)0.1);
 
         std::random_device rd;
         std::mt19937 gen(rd());
@@ -54,20 +56,16 @@ class BilliardScene : public SceneBase {
 
                 const Vector3r pos(rowY + dist(gen), x + dist(gen), tableTopZ);
 
-                physics::RigidProps props = physics::RigidProps::withDensity((real_t)1700.0);
-                props.friction = (real_t)0.15;
-                props.restitution_normal = (real_t)0.9;
-                props.restitution_tangential = (real_t)0.1;
-                engine.addRigidBody(physics::SphereShape(ballRadius), physics::BodyState(physics::Pose(pos)), props);
+                engine.addRigidBody(SphereShape(ballRadius), BodyState().position(pos), ballProps);
             }
         }
 
         // Cue ball placed in front of the rack and given an initial push.
-        physics::BodyState cueState(physics::Pose(Vector3r((real_t)-0.20, (real_t)0.0 + dist(gen), tableTopZ)), Vector3r((real_t)9.0 + dist(gen), (real_t)0.0 + dist(gen), (real_t)0.0 + dist(gen)));
-        physics::RigidProps cueProps = physics::RigidProps::withDensity((real_t)1700.0);
-        cueProps.friction = (real_t)0.15;
-        cueProps.restitution_normal = (real_t)0.9;
-        cueProps.restitution_tangential = (real_t)0.1;
-        engine.addRigidBody(physics::SphereShape(ballRadius), cueState, cueProps);
+        // Jitter drawn in a fixed order (function arguments have none).
+        const real_t cueY = dist(gen);
+        const real_t cueVx = (real_t)9.0 + dist(gen);
+        const real_t cueVy = dist(gen);
+        const real_t cueVz = dist(gen);
+        engine.addRigidBody(SphereShape(ballRadius), BodyState().position(Vector3r((real_t)-0.20, cueY, tableTopZ)).velocity(Vector3r(cueVx, cueVy, cueVz)), ballProps);
     }
 };

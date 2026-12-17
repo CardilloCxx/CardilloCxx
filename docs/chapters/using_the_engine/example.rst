@@ -61,7 +61,7 @@ Code
 
        const entt::entity pivot = engine.addStaticBody(
            CubeShape(Vector3r(0.03, 0.03, 0.03)),
-           BodyState{});
+           BodyState());
 
        const Vector3r position(
            pivotToCom * std::sin(angle),
@@ -71,22 +71,17 @@ Code
        const Quaternion4r orientation(
            Eigen::AngleAxis<real_t>(-angle, Vector3r::UnitY()));
 
-       const BodyState armState(
-           Pose(position, orientation),
-           Vector3r::Zero(),                      // velocity of the center of mass, inertial basis
-           Vector3r(0.0, initialOmega, 0.0));     // angular velocity, body basis
+       const BodyState armState = BodyState()
+           .position(position)
+           .orientation(orientation)
+           .angularVelocity(Vector3r(0.0, initialOmega, 0.0));  // body basis
 
        const entt::entity arm = engine.addRigidBody(
            CapsuleShape(radius, halfLength),
            armState,
-           RigidProps(1.0));
+           RigidProps().mass(1.0));
 
-       engine.addHingeConstraint(
-           pivot,
-           arm,
-           JointFrame::fromAxis(Vector3r::Zero(), Vector3r::UnitY()));
-
-       engine.disableCollisionBetween(pivot, arm);
+       engine.addHinge(pivot, arm, JointFrame::fromAxis(Vector3r::Zero(), Vector3r::UnitY()), HingeParams().noCollision());
        engine.track(arm, "pendulum_arm");
 
        while (!engine.isFinished()) {

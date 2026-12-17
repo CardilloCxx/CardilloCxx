@@ -250,7 +250,7 @@ struct WireRingModel {
     real_t bundleRadius{0};        // envelope of the wires
     real_t ringRadius{0};          // centreline of the bundle
     std::vector<Vector2r> layout;  // cross-section positions of the loops, or the slots of the wound wire
-    physics::BeamColliderMode colliderMode{physics::BeamColliderMode::InterSegmentHull};
+    bool primitiveColliders{false};  // a capsule per beam element instead of hulls between the nodes
     real_t nodeShift{0};  // beam nodes sit at the element ends (hulls) or at their midpoints (capsules)
 
     int clipMode{0};
@@ -277,9 +277,8 @@ struct WireRingModel {
             endElements = (size_t)std::ceil(cfg.sceneParam("wire_overhang", 0.03) / elementLength);
             if (2 * endElements >= segments) throw std::runtime_error("WireRingModel: scene.wire_overhang must be shorter than half a turn");
         }
-        const bool primitive = cfg.sceneParam("primitive_colliders", 0) != 0;
-        colliderMode = primitive ? physics::BeamColliderMode::RigidBodyPrimitive : physics::BeamColliderMode::InterSegmentHull;
-        nodeShift = primitive ? (real_t)0.5 : (real_t)0;
+        primitiveColliders = cfg.sceneParam("primitive_colliders", 0) != 0;
+        nodeShift = primitiveColliders ? (real_t)0.5 : (real_t)0;
 
         clipMode = (int)cfg.sceneParam("clip_mode", 1);
         clipCount = (int)cfg.sceneParam("clip_count", 3);
@@ -375,20 +374,16 @@ struct WireRingModel {
     }
 
     // Wires and clips of a ring at `centre`; returns the beam nodes of every wire.
-    RingNodes addRing(physics::PhysicsEngine& engine, const misc::SplinePattern& centreline, const Wires& wires, const Vector3r& centre) const {
-        const auto wireSection = physics::BeamCrossSection::round(wireRadius);
-        const auto wireSprings = physics::BeamSpringParams::fromMaterial(E, nu);
-        const auto wireProps = physics::RigidProps::withDensity(steelDensity);
+    RingNodes addRing(PhysicsEngine& engine, const misc::SplinePattern& centreline, const Wires& wires, const Vector3r& centre) const {
+        const BeamDesc wireDesc = beamDesc(BeamCrossSection::round(wireRadius), BeamSprings::fromMaterial(E, nu), wireSegments()).state(BodyState().position(centre));
         RingNodes nodes;
         for (const auto& wire : wires) {
-            const entt::entity root = engine.createBeam(*wire, wireSection, wireSprings, physics::BodyState(physics::Pose(centre, Quaternion4r::Identity())), wireProps, wireSegments(), colliderMode).first;
+            const entt::entity root = engine.createBeam(*wire, wireDesc).root;
             nodes.push_back(beamNodes(engine, root));
         }
         if (clipMode == 0) return nodes;
 
-        const auto bandSection = physics::BeamCrossSection::rectangular(bandThickness, bandWidth);
-        auto bandSprings = physics::BeamSpringParams::fromMaterial(E, nu);
-        bandSprings.withAxialPretension(bandPretension);
+        const BeamDesc bandDesc = beamDesc(BeamCrossSection::rectangular(bandThickness, bandWidth), BeamSprings::fromMaterial(E, nu).withAxialPretension(bandPretension), bandSegments);
         const real_t clipMass = steelDensity * (real_t)(2 * M_PI) * bandRadius * bandThickness * bandWidth;
         // Wire elements a sleeve encloses: those within half its width (plus the wire radius) of the
         // clipped node, counted with a lower bound of the element length (inner wire of a flat ring).
@@ -400,19 +395,18 @@ struct WireRingModel {
             const Vector3r position = centre + s.position;
             if (clipMode == 3) {
                 const misc::CircleSpline band(position, bandRadius, s.tangent, s.normal);
-                engine.createBeam(band, bandSection, bandSprings, physics::BodyState(physics::Pose(Vector3r::Zero(), Quaternion4r::Identity())), physics::RigidProps::withDensity(steelDensity), bandSegments,
-                                  colliderMode);
+                engine.createBeam(band, bandDesc);
                 continue;
             }
             // Sleeve: steel tube around the bundle, a cylinder with its axis (local z) along the bundle.
             Matrix33r R;
             R << s.normal, s.binormal, s.tangent;
-            const entt::entity clip = engine.addRigidBody(physics::CylinderShape(clipRadius(), bandWidth / 2), physics::BodyState(physics::Pose(position, Quaternion4r(R))), physics::RigidProps(clipMass));
+            const entt::entity clip = engine.addRigidBody(CylinderShape(clipRadius(), bandWidth / 2), BodyState().position(position).orientation(Quaternion4r(R)), RigidProps().mass(clipMass));
             for (const entt::entity node : nodesAt(nodes, k)) {
                 if (clipMode == 1) {
-                    engine.addTranslationalConstraint(clip, node, physics::JointFrame(node));
+                    engine.addTranslational(clip, node, JointFrame(node));
                 } else {
-                    engine.addRigidConstraint(clip, node);
+                    engine.addFixed(clip, node);
                 }
                 disableAlongWire(engine, clip, node, sleeveReach);
             }
@@ -428,12 +422,19 @@ struct WireRingModel {
     }
 
    private:
+    // Steel beam with the collider of primitive_colliders.
+    BeamDesc beamDesc(const BeamCrossSection& section, const BeamSprings& springs, size_t beamSegments) const {
+        BeamDesc desc = BeamDesc(section).springs(springs).segments(beamSegments).props(RigidProps().density(steelDensity));
+        if (!primitiveColliders) desc.hullCollider();
+        return desc;
+    }
+
     static constexpr int subdivisions = 8;  // samples per beam element in the clearance checks
 
     // Disable the contacts of `body` with the wire node `node` and the `reach` nodes before and after it
     // along the wire. A node carries the collider of its element (hull to the next node, or capsule).
-    static void disableAlongWire(physics::PhysicsEngine& engine, entt::entity body, entt::entity node, size_t reach) {
-        engine.disableCollisionBetween(body, node);
+    static void disableAlongWire(PhysicsEngine& engine, entt::entity body, entt::entity node, size_t reach) {
+        engine.disableCollision(body, node);
         for (const bool forward : {true, false}) {
             entt::entity e = node;
             for (size_t i = 0; i < reach; ++i) {
@@ -441,7 +442,7 @@ struct WireRingModel {
                 const std::optional<entt::entity> neighbour = forward ? element.next : element.prev;
                 if (!neighbour) break;
                 e = *neighbour;
-                engine.disableCollisionBetween(body, e);
+                engine.disableCollision(body, e);
             }
         }
     }

@@ -15,13 +15,13 @@ public:
     RubberBandsScene() = default;
     ~RubberBandsScene() = default;
 
-    void populate(physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         using namespace cardillo;
         using namespace misc;
 
         engine.setGravity(Vector3r(0, 0, -9.81));
-        engine.addStaticBody(physics::CubeShape(Vector3r(15.0, 15.0, 0.1)),
-                             physics::BodyState(physics::Pose(Vector3r(0, 0, -0.1))));
+        engine.addStaticBody(CubeShape(Vector3r(15.0, 15.0, 0.1)),
+                             BodyState().position(Vector3r(0, 0, -0.1)));
 
         const size_t numBands   = 12;
         const size_t segments   = 80;                // beam segments per band (~3 mm each)
@@ -32,11 +32,8 @@ public:
         const real_t nu         = (real_t)0.49;      // nearly incompressible
         const real_t rho        = (real_t)1100.0;    // kg/m^3
 
-        const auto section = physics::BeamCrossSection::rectangular(thickness, width);
-        auto springs = physics::BeamSpringParams::fromMaterial(E, nu);
-
-        physics::RigidProps props = physics::RigidProps::withDensity(rho);
-        props.friction = (real_t)0.8;
+        const auto section = BeamCrossSection::rectangular(thickness, width);
+        const BeamDesc bandDesc = BeamDesc(section).springs(BeamSprings::fromMaterial(E, nu)).segments(segments).props(RigidProps().density(rho).friction((real_t)0.8)).hullCollider();
 
         misc::CircleSpline ring(Vector3r::Zero(), R);
 
@@ -57,11 +54,9 @@ public:
             const Quaternion4r q(Eigen::AngleAxis<real_t>(tilt, tiltAxis));
             const Vector3r pos(uJitter(rng), uJitter(rng), firstHeight + (real_t)i * layerSpacing);
 
-            physics::BodyState state(physics::Pose(pos, q), Vector3r::Zero());
-
-            engine.createBeam(ring, section, springs, state, props, segments, physics::BeamColliderMode::InterSegmentHull);
+            engine.createBeam(ring, BeamDesc(bandDesc).state(BodyState().position(pos).orientation(q)));
         }
     }
 
-    void updateScene(physics::PhysicsEngine& /*engine*/, real_t /*t*/) override {}
+    void updateScene(PhysicsEngine& /*engine*/, real_t /*t*/) override {}
 };

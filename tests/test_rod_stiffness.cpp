@@ -24,15 +24,15 @@ void check(bool ok, const std::string& message) {
 bool near(real_t a, real_t b) { return std::abs(a - b) <= (real_t)1e-10 * std::abs(b); }
 
 // Row compliances (axial, shear y, shear z, torsion, bending y, bending z) of one element of length L.
-VectorXr compliances(const BeamSpringParams& springs, const BeamCrossSection& section, real_t L) {
+VectorXr compliances(const BeamSprings& springs, const BeamCrossSection& section, real_t L) {
     config::Config config;
     PhysicsEngine engine(config);
     RigidProps props;
-    props.mass = (real_t)1;
-    const auto a = engine.addRigidBody(CubeShape(Vector3r::Constant((real_t)0.01)), BodyState(Pose(Vector3r::Zero(), Quaternion4r::Identity())), props);
-    const auto b = engine.addRigidBody(CubeShape(Vector3r::Constant((real_t)0.01)), BodyState(Pose(Vector3r(L, 0, 0), Quaternion4r::Identity())), props);
-    const auto index = engine.addBeamConstraint(a, b, springs, section);
-    return engine.world().constraintPatterns()[index]->getConstraint().Crows;
+    props.mass((real_t)1);
+    const auto a = engine.addRigidBody(CubeShape(Vector3r::Constant((real_t)0.01)), BodyState(), props);
+    const auto b = engine.addRigidBody(CubeShape(Vector3r::Constant((real_t)0.01)), BodyState().position(Vector3r(L, 0, 0)), props);
+    const auto index = engine.addBeamJoint(a, b, springs, section);
+    return engine.world().constraintPatterns()[index.index]->getConstraint().Crows;
 }
 
 }  // namespace
@@ -47,7 +47,7 @@ int main() {
     const real_t A = b * t;
     const real_t Iy = b * t * t * t / 12, Iz = b * b * b * t / 12;
 
-    const auto scaled = BeamSpringParams::fromMaterial(E, nu, 10, 20, 3, 4, 5);
+    const auto scaled = BeamSprings::fromMaterial(E, nu).axialScale(10).shearScale(20).torsionScale(3).bendingScale(4, 5);
     const VectorXr c = compliances(scaled, rect, L);
     check(near(c[0], L / (10 * E * A)), "axial compliance with scale factor applied once");
     check(near(c[1], L / (20 * G * A)), "shear compliance with scale factor applied once");
@@ -57,12 +57,12 @@ int main() {
 
     // Round section: J equals the polar moment.
     const real_t R = (real_t)0.002;
-    const VectorXr cr = compliances(BeamSpringParams::fromMaterial(E, nu), BeamCrossSection::round(R), L);
+    const VectorXr cr = compliances(BeamSprings::fromMaterial(E, nu), BeamCrossSection::round(R), L);
     check(near(cr[3], L / (G * (real_t)M_PI * std::pow(R, 4) / 2)), "torsion constant of a round section");
 
     // Pretension: constitutive length = stress-free length L / (1 + eps).
     const real_t eps = (real_t)0.01;
-    const VectorXr cp = compliances(BeamSpringParams::fromMaterial(E, nu).withAxialPretension(eps), rect, L);
+    const VectorXr cp = compliances(BeamSprings::fromMaterial(E, nu).withAxialPretension(eps), rect, L);
     check(near(cp[0], L / (1 + eps) / (E * A)), "pretensioned element uses its stress-free length");
 
     // Triangle (isosceles, width w, height h): Iz = w^3 h / 48.

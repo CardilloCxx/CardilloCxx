@@ -15,7 +15,7 @@ class ConveyorScene : public SceneBase {
    public:
     const char* sceneName() const override { return "conveyor"; }
 
-    void populate(physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         using namespace cardillo;
 
         m_engine = &engine;
@@ -24,7 +24,7 @@ class ConveyorScene : public SceneBase {
         auto makePose = [](const Vector3r& p, real_t yaw, real_t pitch) {
             const Quaternion4r qYaw(Eigen::AngleAxis<real_t>(yaw, Vector3r::UnitZ()));
             const Quaternion4r qPitch(Eigen::AngleAxis<real_t>(pitch, Vector3r::UnitY()));
-            return physics::Pose(p, qYaw * qPitch);
+            return Pose(p, qYaw * qPitch);
         };
 
         const real_t speed = (real_t)0.8;
@@ -36,7 +36,7 @@ class ConveyorScene : public SceneBase {
         const real_t topLen = (real_t)0.70;
         const real_t topRadius = (real_t)0.5 * h;
         const real_t topRunZ = (real_t)0.20;
-        physics::Pose topPose = makePose(Vector3r((real_t)0.0, (real_t)0.0, topRunZ - topRadius), (real_t)M_PI_2, (real_t)0.0);
+        Pose topPose = makePose(Vector3r((real_t)0.0, (real_t)0.0, topRunZ - topRadius), (real_t)M_PI_2, (real_t)0.0);
         createConveyor(topPose, topLen, w, h, n, speed, +1);
 
         // Two symmetric ramps feeding the top conveyor at the back side edges.
@@ -52,12 +52,12 @@ class ConveyorScene : public SceneBase {
         const real_t leftYaw = (real_t)0.0;
         const real_t rightYaw = (real_t)0.0;
 
-        physics::Pose leftRampPose = makePose(Vector3r((real_t)-0.30, yRampCenter, topRunZ - (real_t)0.11), leftYaw, -rampAngle);
+        Pose leftRampPose = makePose(Vector3r((real_t)-0.30, yRampCenter, topRunZ - (real_t)0.11), leftYaw, -rampAngle);
         const Matrix33r A_IL = leftRampPose.transformationMatrix();
         leftRampPose.setPosition(leftJoin - A_IL * Vector3r((real_t)0.5 * rampLen, (real_t)0.0, rampRadius) + Vector3r(-0.015, 0.0, 0.0));  // small extra forward offset to prevent initial interpenetration with top conveyor
         createConveyor(leftRampPose, rampLen, w, h, n, speed, +1);
 
-        physics::Pose rightRampPose = makePose(Vector3r((real_t)0.30, yRampCenter, topRunZ - (real_t)0.11), rightYaw, +rampAngle);
+        Pose rightRampPose = makePose(Vector3r((real_t)0.30, yRampCenter, topRunZ - (real_t)0.11), rightYaw, +rampAngle);
         const Matrix33r A_IR = rightRampPose.transformationMatrix();
         rightRampPose.setPosition(rightJoin - A_IR * Vector3r((real_t)-0.5 * rampLen, (real_t)0.0, rampRadius) +
                                   Vector3r(+0.015, 0.0, 0.0));  // small extra forward offset to prevent initial interpenetration with top conveyor
@@ -74,11 +74,11 @@ class ConveyorScene : public SceneBase {
         const Vector3r rightRampBottom = rightRampPose.position() + A_IR * Vector3r((real_t) + 0.5 * rampLen, (real_t)0.0, (real_t)0.0) +
                                          Vector3r(+0.025, 0.0, 0.0);  // small extra rearward offset to prevent initial interpenetration with ramp
 
-        physics::Pose leftFeedPose = makePose(Vector3r::Zero(), (real_t)0.0, (real_t)0.0);
+        Pose leftFeedPose = makePose(Vector3r::Zero(), (real_t)0.0, (real_t)0.0);
         leftFeedPose.setPosition(leftRampBottom - Vector3r((real_t)0.5 * feedLen, (real_t)0.0, (real_t)0.0));
         createConveyor(leftFeedPose, feedLen, w, h, n, speed * (real_t)0.9, +1);
 
-        physics::Pose rightFeedPose = makePose(Vector3r::Zero(), (real_t)M_PI, (real_t)0.0);
+        Pose rightFeedPose = makePose(Vector3r::Zero(), (real_t)M_PI, (real_t)0.0);
         rightFeedPose.setPosition(rightRampBottom + Vector3r((real_t)0.5 * feedLen, (real_t)0.0, (real_t)0.0));
         createConveyor(rightFeedPose, feedLen, w, h, n, speed * (real_t)0.9, +1);
 
@@ -92,7 +92,7 @@ class ConveyorScene : public SceneBase {
         const real_t outRadius = (real_t)0.5 * h;
         const real_t yFrontTop = (real_t)0.5 * topLen;
         const real_t yOutCenter = yFrontTop + (real_t)0.5 * w + 0.005;  // back edge of out belt flush with top-front plane
-        physics::Pose outPose = makePose(Vector3r((real_t)0.0, yOutCenter, topRunZ - outRadius - 0.005), (real_t)0.0, (real_t)0.0);
+        Pose outPose = makePose(Vector3r((real_t)0.0, yOutCenter, topRunZ - outRadius - 0.005), (real_t)0.0, (real_t)0.0);
         createConveyor(outPose, outLen, w, h, n / 2, speed / 2.0, +1);
 
         // Slightly downward roller array at the outfeed end.
@@ -112,7 +112,7 @@ class ConveyorScene : public SceneBase {
         createRollers(rollerStart, rollerEnd, rollerSpacing, rollerRadius, rollerHalfLength, (real_t)0.000005);
     }
 
-    void updateScene(physics::PhysicsEngine& engine, real_t t) override {
+    void updateScene(PhysicsEngine& engine, real_t t) override {
         // Spawn new packages at regular intervals with random shape and initial velocity.
         const real_t spawnInterval = (real_t)0.5;
         if (t >= m_nextSpawnTime) {
@@ -125,8 +125,8 @@ class ConveyorScene : public SceneBase {
             const Vector3r halfExtents(sizeX * (real_t)0.5, sizeY * (real_t)0.5, sizeZ * (real_t)0.5);
             const Vector3r velocity = Vector3r::Random() * (real_t)0.2;
             const Vector3r angularVelocity = Vector3r::Random() * (real_t)4.0;
-            const physics::BodyState state(physics::Pose(spawnPos), velocity, angularVelocity);
-            engine.addRigidBody(physics::CubeShape(halfExtents), state, physics::RigidProps::withDensity((real_t)500.0));
+            const BodyState state = BodyState().position(spawnPos).velocity(velocity).angularVelocity(angularVelocity);
+            engine.addRigidBody(CubeShape(halfExtents), state, RigidProps().density((real_t)500.0));
         }
     }
 
@@ -148,22 +148,18 @@ class ConveyorScene : public SceneBase {
         for (size_t i = 0; i < count; ++i) {
             const Vector3r pInertial = start + lineDir * ((real_t)i * spacing);
 
-            physics::BodyState rs(physics::Pose(pInertial, qCylAxis));
-
-            physics::RigidProps props((real_t)0.05);
-            props.friction = (real_t)1.2;
-            entt::entity roller = m_engine->addRigidBody(physics::CylinderShape(radius, halfLength), rs, props);
+            const entt::entity roller =
+                m_engine->addRigidBody(CylinderShape(radius, halfLength), BodyState().position(pInertial).orientation(qCylAxis), RigidProps().mass((real_t)0.05).friction((real_t)1.2));
             rollers.push_back(roller);
 
-            physics::JointFrame jf = physics::JointFrame::fromAxis(pInertial, axis);
-            m_engine->addHingeConstraint(roller, entt::null, jf, (real_t)0.0, hingeDamping);
+            m_engine->addHinge(roller, entt::null, JointFrame::fromAxis(pInertial, axis), HingeParams().axisDamping(hingeDamping));
         }
 
         return rollers;
     }
 
    private:
-    std::vector<entt::entity> createConveyor(const physics::Pose& pose, real_t length, real_t width, real_t height, size_t segments, real_t speed = (real_t)0.55, int direction = +1) {
+    std::vector<entt::entity> createConveyor(const Pose& pose, real_t length, real_t width, real_t height, size_t segments, real_t speed = (real_t)0.55, int direction = +1) {
         std::vector<entt::entity> elements;
         if (!m_engine || segments < 4) return elements;
 
@@ -240,8 +236,7 @@ class ConveyorScene : public SceneBase {
             return std::pair<Vector3r, Quaternion4r>(pCenter, Quaternion4r(R));
         };
 
-        physics::RigidProps slatProps((real_t)0.3);
-        slatProps.friction = (real_t)1.0;
+        const RigidProps slatProps = RigidProps().mass((real_t)0.3).friction((real_t)1.0);
 
         for (size_t i = 0; i < segments; ++i) {
             const real_t phase = (real_t)i / (real_t)segments;
@@ -249,9 +244,7 @@ class ConveyorScene : public SceneBase {
             const real_t s0 = phase * loopLength;
             const auto [pLocal0, qLocal0] = sampleSlatPose(s0);
 
-            const physics::BodyState rs(physics::Pose(p0 + A_I0 * pLocal0, q_I0 * qLocal0));
-
-            const entt::entity e = m_engine->addRigidBody(physics::CubeShape(slatHalfExtents), rs, slatProps);
+            const entt::entity e = m_engine->addRigidBody(CubeShape(slatHalfExtents), BodyState().position(p0 + A_I0 * pLocal0).orientation(q_I0 * qLocal0), slatProps);
             elements.push_back(e);
 
             m_engine->addTrajectory(e, [=](real_t t) -> TrajectoryPose {
@@ -265,7 +258,7 @@ class ConveyorScene : public SceneBase {
     }
 
    private:
-    physics::PhysicsEngine* m_engine{nullptr};
+    PhysicsEngine* m_engine{nullptr};
     real_t m_nextSpawnTime{0};
     Vector3r m_leftFeederSpawn{Vector3r::Zero()};
     Vector3r m_rightFeederSpawn{Vector3r::Zero()};

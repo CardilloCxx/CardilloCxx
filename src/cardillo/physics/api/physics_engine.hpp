@@ -15,6 +15,7 @@
 #include "../constraints/constraint_factory.hpp"
 #include "../solver/natural_map.hpp"
 #include "../world.hpp"
+#include "joint_params.hpp"
 #include "physics_types.hpp"
 
 // Forward declarations for subsystems that will be owned by PhysicsEngine
@@ -57,90 +58,60 @@ class CARDILLO_API PhysicsEngine {
     /// Rebuild the owned world, collision manager, timings, and pipeline from a config.
     void initFromConfig(const config::Config& cfg);
 
-    /// Create a dynamic rigid body in the initial @p state and return its entity. For a mesh body the state is
-    /// that of the mesh file's frame; the body itself lives in the principal-axes frame of the mesh.
-    inline entt::entity addRigidBody(const RigidShape& shape, const BodyState& state, const RigidProps& props) { return BodyFactory::addRigidBody(*m_world, shape, state, props); }
+    /// Create a dynamic rigid body in the initial @p state and return its entity; @p props needs a positive mass or
+    /// density. For a mesh body the state is that of the mesh file's frame; the body itself lives in the
+    /// principal-axes frame of the mesh. A state with BodyState::relativeTo() is resolved against the current
+    /// state of its parent.
+    entt::entity addRigidBody(const RigidShape& shape, const BodyState& state, const RigidProps& props);
 
-    /// Create a static rigid body and return its entity.
-    inline entt::entity addStaticBody(const RigidShape& shape, const BodyState& state) { return BodyFactory::addStaticBody(*m_world, shape, state); }
+    /// Create a static rigid body and return its entity; @p props must have neither mass nor density.
+    entt::entity addStaticBody(const RigidShape& shape, const BodyState& state, const RigidProps& props = RigidProps());
 
-    /// Initial state for a body placed relative to the current state of the body @p reference and moving
-    /// rigidly with it: @p relative gives R_r_RC of its center of mass C and its orientation q_RB in the
-    /// reference frame R (center of mass and body basis of the reference).
-    BodyState stateRelativeTo(entt::entity reference, const Pose& relative) const { return physics::stateRelativeTo(getBodyState(reference), relative); }
+    /// Create a point mass at @p x0 with velocity @p v0 and a collision radius.
+    entt::entity addPointMass(real_t mass, const Vector3r& x0, const Vector3r& v0, real_t radius) { return BodyFactory::addPointMass(*m_world, mass, x0, v0, radius); }
 
-    /// Create a point mass with an optional visual radius.
-    inline entt::entity addPointMass(real_t mass, const Vector3r& x0, const Vector3r& v0, real_t radius = (real_t)0.05) { return BodyFactory::addPointMass(*m_world, mass, x0, v0, radius); }
+    /// Create a soft body from an OBJ mesh and return its nodes.
+    std::vector<entt::entity> addSoftBody(const SoftBodyDesc& desc);
 
-    /// Create a soft body from an OBJ mesh.
-    inline std::vector<entt::entity> addSoftBody(const std::string& objPath, real_t stiffness, real_t damping, const Vector3r& position = Vector3r::Zero(),
-                                                 const Quaternion4r& orientation = Quaternion4r::Identity(), const Vector3r& linearVelocity = Vector3r::Zero(),
-                                                 const Vector3r& angularVelocity = Vector3r::Zero(), real_t totalMass = (real_t)0.0, real_t nodeRadius = (real_t)0.02) {
-        return BodyFactory::addSoftBody(*m_world, objPath, stiffness, damping, position, orientation, linearVelocity, angularVelocity, totalMass, nodeRadius, m_collision_mgr.get());
-    }
+    /// Sample a spline into a beam chain.
+    BeamEnds createBeam(const misc::SplinePattern& spline, const BeamDesc& desc);
 
-    /// Sample a spline into a beam chain and return the root and tip entities.
-    inline std::pair<entt::entity, entt::entity> createBeam(const misc::SplinePattern& spline, const BeamCrossSection& section, const BeamSpringParams& springs,
-                                                            const BodyState& stateDefaults, const RigidProps& propsDefaults, size_t segments, BeamColliderMode colliderMode = BeamColliderMode::RigidBodyPrimitive) {
-        return BodyFactory::createBeam(*m_world, spline, section, springs, stateDefaults, propsDefaults, segments, m_collision_mgr.get(), colliderMode);
-    }
-
-    /// Create several beams from a list of spline patterns.
-    inline std::pair<entt::entity, entt::entity> createBeams(const std::vector<const misc::SplinePattern*>& splines, const BeamCrossSection& section, const BeamSpringParams& springs,
-                                                             const BodyState& stateDefaults, const RigidProps& propsDefaults, size_t segments, BeamColliderMode colliderMode = BeamColliderMode::RigidBodyPrimitive) {
-        return BodyFactory::createBeams(*m_world, splines, section, springs, stateDefaults, propsDefaults, segments, m_collision_mgr.get(), colliderMode);
-    }
+    /// Sample consecutive splines into one beam chain; the segments are distributed by spline length.
+    BeamEnds createBeams(const std::vector<const misc::SplinePattern*>& splines, const BeamDesc& desc);
 
     /// Advance the simulation by the engine's configured time step.
     void step();
     /// Time step size of step() (sim.dt).
     real_t timeStep() const { return m_cfg.sim_dt; }
 
-    /// Add a linear distance constraint between the points P1 of body 1 and P2 of body 2, given relative to
-    /// the centers of mass in the body bases (B1_r_C1P1, B2_r_C2P2).
-    inline size_t addLinearDistanceConstraint(entt::entity e1, entt::entity e2, const Vector3r& B1_r_C1P1 = Vector3r::Zero(), const Vector3r& B2_r_C2P2 = Vector3r::Zero(),
-                                              real_t stiffness = std::numeric_limits<real_t>::infinity(), real_t damping = (real_t)0, real_t targetDistance = (real_t)-1.0) {
-        return ConstraintFactory::addLinearDistanceConstraint(*m_world, e1, e2, B1_r_C1P1, B2_r_C2P2, stiffness, damping, targetDistance);
-    }
+    /// Distance between a point of body 1 and a point of body 2 (DistanceParams).
+    JointId addDistance(entt::entity e1, entt::entity e2, const DistanceParams& params = DistanceParams());
 
-    /// Constrain two entities to the same rigid frame (joint frame at the center of mass of body 1, inertial basis).
-    inline size_t addRigidConstraint(entt::entity e1, entt::entity e2 = entt::null) { return ConstraintFactory::addRigidConstraint(*m_world, e1, e2); }
+    /// Rigid connection of two bodies, or of @p e1 to the inertial frame if @p e2 is entt::null (joint frame at the
+    /// center of mass of body 1, inertial basis).
+    JointId addFixed(entt::entity e1, entt::entity e2 = entt::null, const FixedParams& params = FixedParams());
 
-    /// Add a six-DOF translation/rotation joint with configurable stiffness and damping.
-    inline size_t addTranslationRotationConstraint(entt::entity e1, entt::entity e2, const JointFrame& frame, const Vector3r& K_trans = Vector3r::Constant(std::numeric_limits<real_t>::infinity()),
-                                                   const Vector3r& D_trans = Vector3r::Zero(), const Vector3r& K_rot = Vector3r::Zero(), const Vector3r& D_rot = Vector3r::Zero()) {
-        return ConstraintFactory::addTranslationRotationConstraint(*m_world, e1, e2, frame, K_trans, D_trans, K_rot, D_rot);
-    }
+    /// Joint with springs and dampers on the translational and rotational rows of @p frame (JointParams).
+    JointId addJoint(entt::entity e1, entt::entity e2, const JointFrame& frame, const JointParams& params = JointParams());
 
-    /// Constrain only translation while leaving rotation free.
-    inline size_t addTranslationalConstraint(entt::entity e1, entt::entity e2, const JointFrame& frame, const Vector3r& K_trans = Vector3r::Constant(std::numeric_limits<real_t>::infinity()),
-                                             const Vector3r& D_trans = Vector3r::Zero()) {
-        return ConstraintFactory::addTranslationalConstraint(*m_world, e1, e2, frame, K_trans, D_trans);
-    }
+    /// Translational rows of @p frame only, rotation free.
+    JointId addTranslational(entt::entity e1, entt::entity e2, const JointFrame& frame, const TranslationalParams& params = TranslationalParams());
 
-    /// Constrain only rotation while leaving translation free.
-    inline size_t addRotationConstraint(entt::entity e1, entt::entity e2, const JointFrame& frame, const Vector3r& K_rot = Vector3r::Constant(std::numeric_limits<real_t>::infinity()),
-                                        const Vector3r& D_rot = Vector3r::Zero()) {
-        return ConstraintFactory::addRotationConstraint(*m_world, e1, e2, frame, K_rot, D_rot);
-    }
+    /// Rotational rows of @p frame only, translation free.
+    JointId addRotational(entt::entity e1, entt::entity e2, const JointFrame& frame, const RotationalParams& params = RotationalParams());
 
-    /// Add a hinge joint with a single rotational axis and optional translational stiffness.
-    inline size_t addHingeConstraint(entt::entity e1, entt::entity e2, const JointFrame& frame, real_t K_axis = (real_t)0, real_t D_axis = (real_t)0,
-                                     const Vector3r& K_trans = Vector3r::Constant(std::numeric_limits<real_t>::infinity()), const Vector3r& D_trans = Vector3r::Zero()) {
-        return ConstraintFactory::addHingeConstraint(*m_world, e1, e2, frame, K_axis, D_axis, K_trans, D_trans);
-    }
+    /// Hinge about the x-axis of @p frame.
+    JointId addHinge(entt::entity e1, entt::entity e2, const JointFrame& frame, const HingeParams& params = HingeParams());
 
-    /// Add a beam constraint between two beam segment entities.
-    inline size_t addBeamConstraint(entt::entity e1, entt::entity e2, const BeamSpringParams& springs, const BeamCrossSection& section) {
-        return ConstraintFactory::addBeamConstraint(*m_world, e1, e2, springs, section);
-    }
+    /// Cosserat rod element between two beam nodes.
+    JointId addBeamJoint(entt::entity e1, entt::entity e2, const BeamSprings& springs, const BeamCrossSection& section);
 
-    /// Set the scalar target velocity for a constraint pattern.
-    void setConstraintScalarVelocity(size_t constraintIndex, real_t v);
-    /// Set the translational target velocity for a constraint pattern.
-    void setConstraintLinearVelocity(size_t constraintIndex, const Vector3r& v);
-    /// Set the angular target velocity for a constraint pattern.
-    void setConstraintAngularVelocity(size_t constraintIndex, const Vector3r& w);
+    /// Prescribed rate of the scalar row of a joint (addDistance: the rest length shrinks at rate @p v).
+    void setJointScalarVelocity(JointId joint, real_t v);
+    /// Prescribed rate of the translational rows of a joint.
+    void setJointLinearVelocity(JointId joint, const Vector3r& v);
+    /// Prescribed rate of the rotational rows of a joint.
+    void setJointAngularVelocity(JointId joint, const Vector3r& w);
 
     /// Expose the underlying ECS registry for queries and custom systems.
     entt::registry& ecs() { return m_world->ecs(); }
@@ -149,7 +120,7 @@ class CARDILLO_API PhysicsEngine {
 
     /// Disable collision checks between two bodies. For a node of a beam with hull colliders
     /// (BeamColliderMode::InterSegmentHull) this covers both segments at the node.
-    void disableCollisionBetween(entt::entity e1, entt::entity e2);
+    void disableCollision(entt::entity e1, entt::entity e2);
     /// Convert a dynamic entity into a static one.
     void makeStatic(entt::entity e) { m_world->makeStatic(e); }
 
@@ -251,6 +222,20 @@ class CARDILLO_API PhysicsEngine {
     void setStepObserver(integration::StepObserver* observer);
 
    private:
+    /// Pattern of joint @p joint; throws if out of range.
+    ConstraintPattern& jointPattern(JointId joint, const char* caller);
+    /// Joint index as a handle, after applying the options of @p params.
+    template <class Params>
+    JointId finishJoint(size_t index, entt::entity e1, entt::entity e2, const Params& params) {
+        if (params.disablesCollision()) disableCollision(e1, e2);
+        return JointId{index};
+    }
+    /// Throws if @p params ask for noCollision() on a joint to the inertial frame.
+    template <class Params>
+    static void checkJointOptions(entt::entity e1, entt::entity e2, const Params& params) {
+        if (params.disablesCollision() && (e1 == entt::null || e2 == entt::null)) throw std::invalid_argument("noCollision() needs two bodies, not a joint to the inertial frame");
+    }
+
     std::unique_ptr<World> m_world;
     // Owned subsystems
     config::Config m_cfg{};                                               // global config

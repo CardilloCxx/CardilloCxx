@@ -199,7 +199,7 @@ Friction settings
    * - ``friction_default_mu``
      - ``friction.default_mu``
      - ``0.5``
-     - Default Coulomb coefficient when a body's ``RigidProps::friction`` is negative.
+     - Default Coulomb coefficient of bodies without ``RigidProps().friction(mu)``.
 
 Debug / diagnostics
 ~~~~~~~~~~~~~~~~~~~
