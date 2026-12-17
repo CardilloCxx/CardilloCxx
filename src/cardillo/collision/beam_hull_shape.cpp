@@ -51,11 +51,8 @@ Vector3r BeamHullShape::endpointSupport(const Vector3r& dir, End end) const {
         const Disc& disc = end == End::Left ? m_discLeft : m_discRight;
         const Vector3r perp = dir - dir.dot(disc.n) * disc.n;
         const real_t len = perp.norm();
-        if (len > std::numeric_limits<real_t>::epsilon() * dir.norm()) {
-            return disc.c + (disc.r / len) * perp;
-        }
-        const Vector3r axis = (std::abs(disc.n.x()) < 0.9) ? Vector3r::UnitX() : Vector3r::UnitY();
-        return disc.c + disc.r * disc.n.cross(axis).normalized();
+        if (len <= std::numeric_limits<real_t>::epsilon() * dir.norm()) return disc.c;  // dir along the normal: every disc point supports, the center too
+        return disc.c + (disc.r / len) * perp;
     }
 
     const auto& ring = end == End::Left ? m_ringLeft : m_ringRight;
