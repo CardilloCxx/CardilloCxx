@@ -13,19 +13,14 @@ public:
     ParcelScene() = default;
     ~ParcelScene() = default;
 
-    void populate(physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         using namespace cardillo;
 
         // Create a treadmill that moves with given velocity
-        real_t mass = 1e8;
-        Quaternion4r orientation = Quaternion4r::Identity();
-        Vector3r linearVelocity = m_linearVelocity;
-        Vector3r angularVeloctiy = Vector3r::Zero();
-    const real_t belt_halfLength = 5.0;
-    physics::CubeShape beltShape{Vector3r(belt_halfLength, 0.5, 0.1)};
-    physics::BodyState beltState(physics::Pose(m_position, orientation), linearVelocity, angularVeloctiy);
-    physics::RigidProps beltProps; beltProps.mass = mass;
-    m_treatmill_entity = engine.addRigidBody(beltShape, beltState, beltProps);
+        const real_t mass = 1e8;
+        const real_t belt_halfLength = 5.0;
+        const CubeShape beltShape(Vector3r(belt_halfLength, 0.5, 0.1));
+        m_treatmill_entity = engine.addRigidBody(beltShape, BodyState().position(m_position).velocity(m_linearVelocity), RigidProps().mass(mass));
 
         // Static walls along the conveyor (left/right)
     const real_t beltHalfX = beltShape.halfExtents.x();
@@ -34,12 +29,12 @@ public:
         const real_t wallHalfZ = (real_t)0.25; // ~0.5m tall walls
         const real_t wallYoff = beltHalfY + wallThick; // place just outside belt width
         {
-            physics::CubeShape wallShape{Vector3r(beltHalfX, wallThick, wallHalfZ)};
-            engine.addStaticBody(wallShape, physics::BodyState(physics::Pose(Vector3r(m_position.x(), -wallYoff, wallHalfZ))));
+            CubeShape wallShape{Vector3r(beltHalfX, wallThick, wallHalfZ)};
+            engine.addStaticBody(wallShape, BodyState().position(Vector3r(m_position.x(), -wallYoff, wallHalfZ)));
         }
         {
-            physics::CubeShape wallShape{Vector3r(beltHalfX, wallThick, wallHalfZ)};
-            engine.addStaticBody(wallShape, physics::BodyState(physics::Pose(Vector3r(m_position.x(), +wallYoff, wallHalfZ))));
+            CubeShape wallShape{Vector3r(beltHalfX, wallThick, wallHalfZ)};
+            engine.addStaticBody(wallShape, BodyState().position(Vector3r(m_position.x(), +wallYoff, wallHalfZ)));
         }
 
         // Drop box at the end of the conveyor
@@ -53,54 +48,51 @@ public:
         const Vector3r boxCenter(m_position.x() + boxOffsetX, 0.0, boxFloorZ);
         // Floor
         {
-            physics::CubeShape floorShape{Vector3r(boxHalfX, boxHalfY, boxFloorHalfZ)};
-            engine.addStaticBody(floorShape, physics::BodyState(physics::Pose(Vector3r(boxCenter.x(), boxCenter.y(), boxFloorZ))));
+            CubeShape floorShape{Vector3r(boxHalfX, boxHalfY, boxFloorHalfZ)};
+            engine.addStaticBody(floorShape, BodyState().position(Vector3r(boxCenter.x(), boxCenter.y(), boxFloorZ)));
         }
         // Back wall
         {
-            physics::CubeShape backShape{Vector3r(boxWallT, boxHalfY, 2 * boxWallHalfZ)};
-            engine.addStaticBody(backShape, physics::BodyState(physics::Pose(Vector3r(boxCenter.x() + boxHalfX + boxWallT, boxCenter.y(), boxCenter.z() + 2 * boxWallHalfZ))));
+            CubeShape backShape{Vector3r(boxWallT, boxHalfY, 2 * boxWallHalfZ)};
+            engine.addStaticBody(backShape, BodyState().position(Vector3r(boxCenter.x() + boxHalfX + boxWallT, boxCenter.y(), boxCenter.z() + 2 * boxWallHalfZ)));
         }
         // Front wall
         {
-            physics::CubeShape frontShape{Vector3r(boxWallT, boxHalfY, boxWallHalfZ)};
-            engine.addStaticBody(frontShape, physics::BodyState(physics::Pose(Vector3r(boxCenter.x() - (boxHalfX + boxWallT), boxCenter.y(), boxCenter.z() + boxWallHalfZ))));
+            CubeShape frontShape{Vector3r(boxWallT, boxHalfY, boxWallHalfZ)};
+            engine.addStaticBody(frontShape, BodyState().position(Vector3r(boxCenter.x() - (boxHalfX + boxWallT), boxCenter.y(), boxCenter.z() + boxWallHalfZ)));
         }
         // Side walls
         {
-            physics::CubeShape sideLShape{Vector3r(boxHalfX + boxWallT, boxWallT, boxWallHalfZ)};
-            engine.addStaticBody(sideLShape, physics::BodyState(physics::Pose(Vector3r(boxCenter.x(), boxCenter.y() - (boxHalfY + boxWallT), boxCenter.z() + boxWallHalfZ))));
+            CubeShape sideLShape{Vector3r(boxHalfX + boxWallT, boxWallT, boxWallHalfZ)};
+            engine.addStaticBody(sideLShape, BodyState().position(Vector3r(boxCenter.x(), boxCenter.y() - (boxHalfY + boxWallT), boxCenter.z() + boxWallHalfZ)));
         }
         {
-            physics::CubeShape sideRShape{Vector3r(boxHalfX + boxWallT, boxWallT, boxWallHalfZ)};
-            engine.addStaticBody(sideRShape, physics::BodyState(physics::Pose(Vector3r(boxCenter.x(), boxCenter.y() + (boxHalfY + boxWallT), boxCenter.z() + boxWallHalfZ))));
+            CubeShape sideRShape{Vector3r(boxHalfX + boxWallT, boxWallT, boxWallHalfZ)};
+            engine.addStaticBody(sideRShape, BodyState().position(Vector3r(boxCenter.x(), boxCenter.y() + (boxHalfY + boxWallT), boxCenter.z() + boxWallHalfZ)));
         }
     }
 
-    void maybeSpawnParcel(physics::PhysicsEngine& engine, real_t t) {
+    void maybeSpawnParcel(PhysicsEngine& engine, real_t t) {
         using namespace cardillo;
 
         if (t > m_t0) {
             m_t0 += 0.5;
-            real_t mass = 1.0;
             // Vector3r position = Vector3r::Random();
-            Vector3r position(0.0, 0.0, 1.0);
-            Quaternion4r orientation = Quaternion4r::UnitRandom();
-            Vector3r linearVelocity = Vector3r::Zero();
-            Vector3r angularVelocity = Vector3r::Zero();
-            physics::CubeShape parcelShape{0.1 * (Vector3r::Random() + Vector3r::Constant(1.2)) / 2.2};
-            physics::BodyState st(physics::Pose(position, orientation), linearVelocity, angularVelocity); physics::RigidProps pr; pr.mass = mass; engine.addRigidBody(parcelShape, st, pr);
+            const Vector3r position(0.0, 0.0, 1.0);
+            const Quaternion4r orientation = Quaternion4r::UnitRandom();
+            const CubeShape parcelShape(0.1 * (Vector3r::Random() + Vector3r::Constant(1.2)) / 2.2);
+            engine.addRigidBody(parcelShape, BodyState().position(position).orientation(orientation), RigidProps().mass(1.0));
         }
     }
 
-    void resetPosition(physics::PhysicsEngine& engine) {
+    void resetPosition(PhysicsEngine& engine) {
         engine.setPosition(m_treatmill_entity, m_position);
         engine.setOrientation(m_treatmill_entity, Quaternion4r::Identity());
         engine.setLinearVelocity(m_treatmill_entity, m_linearVelocity);
         engine.setAngularVelocity(m_treatmill_entity, Vector3r::Zero());
     }
 
-    void updateScene(physics::PhysicsEngine& engine, real_t t) override {
+    void updateScene(PhysicsEngine& engine, real_t t) override {
         maybeSpawnParcel(engine, t);
         if (m_treatmill_entity != entt::null) {
             resetPosition(engine);

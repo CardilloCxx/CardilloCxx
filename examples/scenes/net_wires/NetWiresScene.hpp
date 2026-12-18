@@ -45,7 +45,7 @@ class NetWiresScene : public SceneBase {
    public:
     const char* sceneName() const override { return "net_wires"; }
 
-    void populate(physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         const auto& cfg = engine.config();
 
         // ---- Rings and net

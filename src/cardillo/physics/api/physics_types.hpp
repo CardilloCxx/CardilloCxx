@@ -4,6 +4,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <utility>
 #include <variant>
 
 #include <entt/entt.hpp>
@@ -89,16 +90,68 @@ class Pose {
     Matrix33r m_A_IB{Matrix33r::Identity()};
 };
 
-/// Kinematic state of a body: pose, velocity I_v_C of the center of mass and angular velocity
-/// B_omega_IB of the body basis relative to the inertial basis (stored in the body basis).
+/// Kinematic state of a body: pose, velocity of the center of mass and angular velocity of the body basis
+/// relative to the inertial basis. Built with chained setters, in any order:
+///
+///     BodyState().position(I_r_OC).orientation(q_IB).velocity(I_v_C).angularVelocity(B_omega_IB)
+///
+/// Velocities keep the basis they were given in and are converted with the pose when read, so a later
+/// orientation() does not change their meaning.
+///
+/// relativeTo(parent) places the body relative to the body @p parent, resolved by the engine when the body is
+/// created: position() and orientation() are then R_r_RC and q_RB in the frame R of the parent (its center of
+/// mass and body basis), and the body moves rigidly with the parent plus the velocities given here
+/// (v_C = v_R + omega_IR x r_RC + v_rel, omega_IB = omega_IR + omega_rel; Basis::Inertial gives the relative
+/// velocities in inertial coordinates, Basis::Body in the basis of the new body).
 class BodyState {
    public:
     /// Identity pose, at rest.
     BodyState() = default;
-    /// @param I_v_C Velocity of the center of mass, inertial basis (m/s).
-    /// @param B_omega_IB Angular velocity, body basis (rad/s).
-    explicit BodyState(const Pose& pose, const Vector3r& I_v_C = Vector3r::Zero(), const Vector3r& B_omega_IB = Vector3r::Zero())
-        : m_pose(pose), m_I_v_C(I_v_C), m_B_omega_IB(B_omega_IB) {}
+
+    /// Sets position and orientation.
+    BodyState& pose(const Pose& pose) {
+        m_pose = pose;
+        return *this;
+    }
+    /// Position I_r_OC of the center of mass (metres); R_r_RC with relativeTo().
+    BodyState& position(const Vector3r& I_r_OC) {
+        m_pose.setPosition(I_r_OC);
+        return *this;
+    }
+    /// Orientation q_IB (normalised, see Pose::setQuaternion()); q_RB with relativeTo().
+    BodyState& orientation(const Quaternion4r& q_IB) {
+        m_pose.setQuaternion(q_IB);
+        return *this;
+    }
+    /// Velocity of the center of mass (m/s), given in @p basis.
+    BodyState& velocity(const Vector3r& v_C, Basis basis = Basis::Inertial) {
+        m_v_C = v_C;
+        m_v_basis = basis;
+        return *this;
+    }
+    /// Angular velocity of the body basis relative to the inertial basis (rad/s), given in @p basis.
+    BodyState& angularVelocity(const Vector3r& omega_IB, Basis basis = Basis::Body) {
+        m_omega_IB = omega_IB;
+        m_omega_basis = basis;
+        return *this;
+    }
+    /// Places the body relative to the body @p parent (see the class documentation).
+    BodyState& relativeTo(entt::entity parent) {
+        m_parent = parent;
+        return *this;
+    }
+
+    /// Parent body set by relativeTo(), if any.
+    const std::optional<entt::entity>& parent() const { return m_parent; }
+    /// Absolute state of a body given relative to a parent in state @p parentState (see the class
+    /// documentation); the result has no parent.
+    BodyState resolvedRelativeTo(const BodyState& parentState) const {
+        BodyState state;
+        state.pose(parentState.pose() * m_pose);
+        state.velocity(parentState.pointVelocity(m_pose.position(), Basis::Inertial) + relativeInertial(state.m_pose, m_v_C, m_v_basis));
+        state.angularVelocity(parentState.angularVelocity(Basis::Inertial) + relativeInertial(state.m_pose, m_omega_IB, m_omega_basis), Basis::Inertial);
+        return state;
+    }
 
     const Pose& pose() const { return m_pose; }
     /// Position I_r_OC of the center of mass, inertial basis (metres).
@@ -109,28 +162,33 @@ class BodyState {
     const Matrix33r& transformationMatrix() const { return m_pose.transformationMatrix(); }
 
     /// Velocity of the center of mass: I_v_C (Basis::Inertial) or B_v_C = A_IB^T I_v_C (Basis::Body).
-    Vector3r linearVelocity(Basis basis) const { return basis == Basis::Inertial ? m_I_v_C : m_pose.inertialVectorToBody(m_I_v_C); }
+    Vector3r linearVelocity(Basis basis) const { return convert(m_v_C, m_v_basis, basis); }
     /// Angular velocity of the body basis relative to the inertial basis: B_omega_IB (Basis::Body) or
     /// I_omega_IB = A_IB B_omega_IB (Basis::Inertial).
-    Vector3r angularVelocity(Basis basis) const { return basis == Basis::Body ? m_B_omega_IB : m_pose.bodyVectorToInertial(m_B_omega_IB); }
+    Vector3r angularVelocity(Basis basis) const { return convert(m_omega_IB, m_omega_basis, basis); }
     /// Velocity of the point P fixed to the body, v_P = v_C + omega_IB x r_CP, in the requested basis.
     /// @param B_r_CP Position of P relative to the center of mass, body basis.
+    /// @param basis Basis of the returned velocity.
     Vector3r pointVelocity(const Vector3r& B_r_CP, Basis basis) const {
-        const Vector3r B_v_P = m_pose.inertialVectorToBody(m_I_v_C) + m_B_omega_IB.cross(B_r_CP);
-        if (basis == Basis::Body) return B_v_P;
-        return m_I_v_C + m_pose.bodyVectorToInertial(m_B_omega_IB).cross(m_pose.bodyVectorToInertial(B_r_CP));
+        if (basis == Basis::Body) return linearVelocity(Basis::Body) + angularVelocity(Basis::Body).cross(B_r_CP);
+        return linearVelocity(Basis::Inertial) + angularVelocity(Basis::Inertial).cross(m_pose.bodyVectorToInertial(B_r_CP));
     }
 
-    void setPose(const Pose& pose) { m_pose = pose; }
-    /// Sets the velocity of the center of mass, given in @p basis.
-    void setLinearVelocity(const Vector3r& v_C, Basis basis) { m_I_v_C = basis == Basis::Inertial ? v_C : m_pose.bodyVectorToInertial(v_C); }
-    /// Sets the angular velocity of the body basis relative to the inertial basis, given in @p basis.
-    void setAngularVelocity(const Vector3r& omega_IB, Basis basis) { m_B_omega_IB = basis == Basis::Body ? omega_IB : m_pose.inertialVectorToBody(omega_IB); }
-
    private:
+    /// Coordinates of a vector x given in basis @p from, in basis @p to.
+    Vector3r convert(const Vector3r& x, Basis from, Basis to) const {
+        if (from == to) return x;
+        return to == Basis::Inertial ? m_pose.bodyVectorToInertial(x) : m_pose.inertialVectorToBody(x);
+    }
+    /// Inertial coordinates of a relative velocity x given in @p basis of a body with pose @p pose.
+    static Vector3r relativeInertial(const Pose& pose, const Vector3r& x, Basis basis) { return basis == Basis::Inertial ? x : pose.bodyVectorToInertial(x); }
+
     Pose m_pose{};
-    Vector3r m_I_v_C{Vector3r::Zero()};
-    Vector3r m_B_omega_IB{Vector3r::Zero()};
+    Vector3r m_v_C{Vector3r::Zero()};
+    Basis m_v_basis{Basis::Inertial};
+    Vector3r m_omega_IB{Vector3r::Zero()};
+    Basis m_omega_basis{Basis::Body};
+    std::optional<entt::entity> m_parent{};
 };
 
 /// Axis-aligned box shape. Half-extents are in the body basis.
@@ -196,54 +254,113 @@ struct SphereShape {
     explicit SphereShape(real_t r) : radius(r) {}
 };
 
-/// Triangle mesh shape loaded from an OBJ or STL file.
-/// The mesh is normalised to its principal-axes frame and volume-weighted CoM.
-struct MeshShape {
-    /// Path to the OBJ or STL file on disk.
-    std::string path;
-    /// Per-axis scale applied to the mesh on load. Use (0.001,0.001,0.001) for mm→m conversion.
-    Vector3r scale{1, 1, 1};
-    /// When true, replace the exact mesh hull with its axis-aligned bounding box for collision.
-    bool use_bbox_collider{false};
-    /// When true, also render the bounding box in the VTK output (only meaningful with use_bbox_collider).
-    bool show_collider{false};
-    /// When true, collide with the mesh as a convex polyhedron built from its vertices and
-    /// triangles (the mesh must be closed and convex). Unlike a general triangle mesh, which yields
-    /// one contact point per intersecting triangle, a convex collider yields full contact patches
-    /// against primitives (e.g. the corners of a box lying on it).
-    bool convex{false};
-    MeshShape() = default;
-    explicit MeshShape(const std::string& p, bool bbox = false, bool showCol = false) : path(p), use_bbox_collider(bbox), show_collider(showCol) {}
-    MeshShape(const std::string& p, const Vector3r& s, bool bbox = false, bool showCol = false) : path(p), scale(s), use_bbox_collider(bbox), show_collider(showCol) {}
+/// Triangle mesh shape loaded from an OBJ or STL file:
+///
+///     MeshShape("res/meshes/gear.obj").scale(Vector3r::Constant(1e-3)).convex()
+///
+/// A dynamic mesh body is normalised to its principal-axes frame and volume-weighted center of mass.
+class MeshShape {
+   public:
+    /// @param path OBJ or STL file on disk.
+    explicit MeshShape(std::string path) : m_path(std::move(path)) {}
+
+    /// Per-axis scale applied to the mesh on load, e.g. (0.001, 0.001, 0.001) for mm to m.
+    MeshShape& scale(const Vector3r& s) {
+        m_scale = s;
+        return *this;
+    }
+    /// Collide with the mesh as a convex polyhedron built from its vertices and triangles (the mesh must be
+    /// closed and convex). Unlike a general triangle mesh, which yields one contact point per intersecting
+    /// triangle, a convex collider yields full contact patches against primitives (e.g. the corners of a box
+    /// lying on it).
+    MeshShape& convex() {
+        m_convex = true;
+        return *this;
+    }
+    /// Collide with the axis-aligned bounding box of the mesh instead of the mesh.
+    MeshShape& boundingBoxCollider() {
+        m_bbox_collider = true;
+        return *this;
+    }
+    /// Also render the bounding box collider in the VTK output (only with boundingBoxCollider()).
+    MeshShape& showCollider() {
+        m_show_collider = true;
+        return *this;
+    }
+
+    const std::string& path() const { return m_path; }
+    const Vector3r& scale() const { return m_scale; }
+    bool isConvex() const { return m_convex; }
+    bool hasBoundingBoxCollider() const { return m_bbox_collider; }
+    bool showsCollider() const { return m_show_collider; }
+
+   private:
+    std::string m_path;
+    Vector3r m_scale{Vector3r::Ones()};
+    bool m_convex{false};
+    bool m_bbox_collider{false};
+    bool m_show_collider{false};
 };
 
-/// Physical properties and pipeline flags for a rigid body.
-struct RigidProps {
-    /// Body mass (kg). Takes priority over @p density when both are set.
-    /// If neither is set the body is created with zero mass and treated as static.
-    std::optional<real_t> mass;
-    /// Density (kg/m³). Multiplied by the shape volume to compute mass when @p mass is unset.
-    std::optional<real_t> density;
-    /// Coulomb friction coefficient. Negative value (-1) means use Config::friction_default_mu.
-    real_t friction = -1;
-    /// Normal coefficient of restitution. Negative value (-1) means use Config::restitution_default_normal.
-    real_t restitution_normal = -1;
-    /// Tangential coefficient of restitution. Negative value (-1) means use Config::restitution_default_tangential.
-    real_t restitution_tangential = -1;
-    /// Register this body with the collision detection system.
-    bool collidable = true;
-    /// Include this body in VTK output.
-    bool visual = true;
-
+/// Physical properties and pipeline flags of a rigid body:
+///
+///     RigidProps().density(rho).friction(mu).restitution(e_N, e_T)
+///
+/// A dynamic body (PhysicsEngine::addRigidBody) needs a mass or a density; a static body
+/// (PhysicsEngine::addStaticBody) has neither.
+class RigidProps {
+   public:
     RigidProps() = default;
-    explicit RigidProps(real_t m) : mass(m) {}
-    RigidProps(real_t m, real_t fric, bool vis = true, bool coll = true) : mass(m), friction(fric), collidable(coll), visual(vis) {}
 
-    static RigidProps withDensity(real_t rho) {
-        RigidProps p;
-        p.density = rho;
-        return p;
+    /// Body mass (kg). Takes priority over the density.
+    RigidProps& mass(real_t m) {
+        m_mass = m;
+        return *this;
     }
+    /// Density (kg/m^3), multiplied by the shape volume to give the mass when no mass is set.
+    RigidProps& density(real_t rho) {
+        m_density = rho;
+        return *this;
+    }
+    /// Coulomb friction coefficient; Config::friction_default_mu if not set.
+    RigidProps& friction(real_t mu) {
+        m_friction = mu;
+        return *this;
+    }
+    /// Normal and tangential coefficients of restitution; Config::restitution_default_normal and
+    /// restitution_default_tangential if not set.
+    RigidProps& restitution(real_t normal, real_t tangential) {
+        m_restitution_normal = normal;
+        m_restitution_tangential = tangential;
+        return *this;
+    }
+    /// Leave the body out of the VTK output.
+    RigidProps& invisible() {
+        m_visible = false;
+        return *this;
+    }
+    /// Give the body no collider: it takes part in no contact.
+    RigidProps& noCollider() {
+        m_collidable = false;
+        return *this;
+    }
+
+    const std::optional<real_t>& mass() const { return m_mass; }
+    const std::optional<real_t>& density() const { return m_density; }
+    const std::optional<real_t>& friction() const { return m_friction; }
+    const std::optional<real_t>& restitutionNormal() const { return m_restitution_normal; }
+    const std::optional<real_t>& restitutionTangential() const { return m_restitution_tangential; }
+    bool isVisible() const { return m_visible; }
+    bool isCollidable() const { return m_collidable; }
+
+   private:
+    std::optional<real_t> m_mass;
+    std::optional<real_t> m_density;
+    std::optional<real_t> m_friction;
+    std::optional<real_t> m_restitution_normal;
+    std::optional<real_t> m_restitution_tangential;
+    bool m_visible{true};
+    bool m_collidable{true};
 };
 
 enum class BeamColliderMode { RigidBodyPrimitive, InterSegmentHull };
@@ -297,7 +414,10 @@ using RigidShape = std::variant<CubeShape, PlaneShape, CapsuleShape, CylinderSha
 
 enum class BeamRestConfiguration { Initial, Straight };
 
-struct BeamSpringParams {
+/// Spring parameters of the Cosserat rod elements of a beam:
+///
+///     BeamSprings::fromMaterial(E, nu).damping(0.01).relaxedInStraightConfiguration()
+struct BeamSprings {
     real_t E{0};
     real_t nu{0};
     Vector3r scaleKe{Vector3r::Ones()};
@@ -308,20 +428,137 @@ struct BeamSpringParams {
     std::optional<real_t> axialPretension;
     real_t dampingFactor = 0.0;
 
-    BeamSpringParams() = default;
-    BeamSpringParams(const Vector3r& Ke_in, const Vector3r& Kf_in, real_t dampingFactor_in = 0.0);
+    BeamSprings() = default;
+
+    /// Stiffnesses from Young's modulus @p E_in (Pa) and Poisson's ratio @p nu_in and the cross-section of each element.
+    static BeamSprings fromMaterial(real_t E_in, real_t nu_in);
+    /// Element stiffnesses given directly: @p Ke_in (axial, shear y, shear z) and @p Kf_in (torsion, bending y, bending z).
+    static BeamSprings fromStiffness(const Vector3r& Ke_in, const Vector3r& Kf_in);
 
     Vector3r Ke(real_t segLen, const BeamCrossSection& sec) const;
     Vector3r Kf(real_t segLen, const BeamCrossSection& sec) const;
-    void setDampingFromFactor(real_t d);
-    BeamSpringParams& relaxedInInitialConfiguration();
-    BeamSpringParams& relaxedInStraightConfiguration();
-    BeamSpringParams& withAxialPretension(real_t relativeStrain);
 
-    static BeamSpringParams fromMaterial(real_t E_in, real_t nu_in, real_t axialScale = (real_t)1, 
-                                          real_t shearScale = (real_t)1, real_t torsionScale = (real_t)1, 
-                                          real_t bendYScale = (real_t)1, real_t bendZScale = (real_t)1, 
-                                          real_t dampingFactor_in = (real_t)0);
+    /// Damping factor of the elements (damping = factor * stiffness).
+    BeamSprings& damping(real_t factor);
+    /// Scale of the axial stiffness.
+    BeamSprings& axialScale(real_t s);
+    /// Scale of both shear stiffnesses.
+    BeamSprings& shearScale(real_t s);
+    /// Scale of the torsional stiffness.
+    BeamSprings& torsionScale(real_t s);
+    /// Scales of the bending stiffnesses about the y- and z-axes of the cross-section.
+    BeamSprings& bendingScale(real_t y, real_t z);
+    BeamSprings& relaxedInInitialConfiguration();
+    BeamSprings& relaxedInStraightConfiguration();
+    BeamSprings& withAxialPretension(real_t relativeStrain);
+};
+
+/// Root and tip node of a beam.
+struct BeamEnds {
+    entt::entity root{entt::null};
+    entt::entity tip{entt::null};
+};
+
+/// Description of a beam sampled from one or several splines (PhysicsEngine::createBeam, createBeams):
+///
+///     BeamDesc(section).springs(springs).segments(n).props(RigidProps().density(rho)).hullCollider()
+///
+/// springs() and segments() are required. The state is the rigid motion of the whole beam: its pose places
+/// the spline (center of mass of the spline at the position) and every node moves rigidly with it.
+class BeamDesc {
+   public:
+    explicit BeamDesc(const BeamCrossSection& section) : m_section(section) {}
+
+    BeamDesc& springs(const BeamSprings& springs) {
+        m_springs = springs;
+        return *this;
+    }
+    /// Number of segments, distributed over the splines by length.
+    BeamDesc& segments(size_t n) {
+        m_segments = n;
+        return *this;
+    }
+    BeamDesc& state(const BodyState& state) {
+        m_state = state;
+        return *this;
+    }
+    /// Properties of the whole beam; a mass is distributed over the segments by length, a density gives
+    /// every segment the mass of its cross-section times its length.
+    BeamDesc& props(const RigidProps& props) {
+        m_props = props;
+        return *this;
+    }
+    /// Collide with the convex hulls between neighbouring nodes (BeamColliderMode::InterSegmentHull)
+    /// instead of a box or capsule per segment.
+    BeamDesc& hullCollider() {
+        m_collider_mode = BeamColliderMode::InterSegmentHull;
+        return *this;
+    }
+
+    const BeamCrossSection& section() const { return m_section; }
+    const std::optional<BeamSprings>& springs() const { return m_springs; }
+    const std::optional<size_t>& segments() const { return m_segments; }
+    const BodyState& state() const { return m_state; }
+    const RigidProps& props() const { return m_props; }
+    BeamColliderMode colliderMode() const { return m_collider_mode; }
+
+   private:
+    BeamCrossSection m_section;
+    std::optional<BeamSprings> m_springs;
+    std::optional<size_t> m_segments;
+    BodyState m_state{};
+    RigidProps m_props{};
+    BeamColliderMode m_collider_mode{BeamColliderMode::RigidBodyPrimitive};
+};
+
+/// Description of a soft body: the vertices of an OBJ mesh become point masses, its edges distance springs:
+///
+///     SoftBodyDesc("res/meshes/sphere.obj").stiffness(k).damping(d).state(state).mass(m)
+///
+/// The state is that of the mesh frame; all nodes move rigidly with it.
+class SoftBodyDesc {
+   public:
+    explicit SoftBodyDesc(std::string path) : m_path(std::move(path)) {}
+
+    /// Stiffness of the edge springs (N/m); infinite (rigid edges) if not set.
+    SoftBodyDesc& stiffness(real_t k) {
+        m_stiffness = k;
+        return *this;
+    }
+    /// Damping of the edge springs (N s/m).
+    SoftBodyDesc& damping(real_t d) {
+        m_damping = d;
+        return *this;
+    }
+    SoftBodyDesc& state(const BodyState& state) {
+        m_state = state;
+        return *this;
+    }
+    /// Total mass (kg), divided equally over the nodes.
+    SoftBodyDesc& mass(real_t m) {
+        m_mass = m;
+        return *this;
+    }
+    /// Collision radius of the nodes (metres).
+    SoftBodyDesc& nodeRadius(real_t r) {
+        m_node_radius = r;
+        return *this;
+    }
+
+    const std::string& path() const { return m_path; }
+    real_t stiffness() const { return m_stiffness; }
+    real_t damping() const { return m_damping; }
+    const BodyState& state() const { return m_state; }
+    const std::optional<real_t>& mass() const { return m_mass; }
+    real_t nodeRadius() const { return m_node_radius; }
+
+   private:
+    std::string m_path;
+    real_t m_stiffness{std::numeric_limits<real_t>::infinity()};
+    real_t m_damping{0};
+    BodyState m_state{};
+    std::optional<real_t> m_mass;
+    real_t m_node_radius{(real_t)0.02};
 };
 
 }  // namespace cardillo::physics

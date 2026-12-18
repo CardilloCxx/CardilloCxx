@@ -17,13 +17,11 @@ public:
     CardhouseScene() = default;
     ~CardhouseScene() override = default;
 
-    void populate(physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         using namespace cardillo;
 
         // Ground plane
-        physics::CubeShape groundShape{Vector3r(2.0, 2.0, 0.1)};
-        physics::BodyState groundState(physics::Pose(Vector3r(0.0, 0.0, -0.1)));
-        engine.addStaticBody(groundShape, groundState);
+        engine.addStaticBody(CubeShape(Vector3r(2.0, 2.0, 0.1)), BodyState().position(Vector3r(0.0, 0.0, -0.1)));
 
         // Real card dimensions (meters): long=88.9mm along x, short=63.5mm along y, thickness ~0.3 mm along z
         const Vector3r halfExtents((real_t)0.0889 * (real_t)0.5, (real_t)0.0635 * (real_t)0.5, (real_t)0.0003 * (real_t)0.5);
@@ -50,7 +48,7 @@ public:
         // Roof tilt: introduce a tiny pitch so the two supported ends differ by one card thickness.
         const real_t roofTilt = std::atan(halfExtents.z() / (baseSpan * 0.5));
 
-        physics::CubeShape cardShape{halfExtents};
+        CubeShape cardShape{halfExtents};
 
         auto placeLeaningCard = [&](real_t footX, real_t xCenter, real_t baseZ, real_t angleSign) {
             const real_t yaw = (real_t)M_PI_2 + angleSign * tiltRad; // rotate about Y: 90° ± tilt
@@ -60,9 +58,7 @@ public:
             const real_t vertHalf = std::abs(cosA) * halfExtents.z() + std::abs(sinA) * halfExtents.x();
             Vector3r c(xOffset + xCenter + footX, (real_t)0.0, baseZ + vertHalf);
             Quaternion4r q = Quaternion4r(Eigen::AngleAxis<real_t>(yaw, Vector3r::UnitY()));
-            physics::BodyState state(physics::Pose(c, q), Vector3r::Zero(), Vector3r::Zero());
-            physics::RigidProps props = physics::RigidProps::withDensity(density);
-            engine.addRigidBody(cardShape, state, props);
+            engine.addRigidBody(cardShape, BodyState().position(c).orientation(q), RigidProps().density(density));
             return baseZ + (real_t)2.0 * vertHalf;
         };
 
@@ -73,9 +69,10 @@ public:
         };
 
         auto placeRoof = [&](real_t x, real_t supportZ) {
-            physics::BodyState state(physics::Pose(Vector3r(xOffset + x, (real_t)0.0, supportZ + halfExtents.z() + roofGap), Quaternion4r(Eigen::AngleAxis<real_t>(roofTilt, Vector3r::UnitY()))), Vector3r::Zero(), Vector3r::Zero());
-            physics::RigidProps props = physics::RigidProps::withDensity(density);
-            engine.addRigidBody(cardShape, state, props);
+            const BodyState state = BodyState()
+                                        .position(Vector3r(xOffset + x, (real_t)0.0, supportZ + halfExtents.z() + roofGap))
+                                        .orientation(Quaternion4r(Eigen::AngleAxis<real_t>(roofTilt, Vector3r::UnitY())));
+            engine.addRigidBody(cardShape, state, RigidProps().density(density));
         };
 
         real_t layerBaseZ = (real_t)0.0;
@@ -106,9 +103,6 @@ public:
 
         // Ball rolling towards the house to knock it down
         const real_t ballRadius = (real_t)0.075;
-        physics::SphereShape ballShape{ballRadius};
-        physics::BodyState ballState(physics::Pose(Vector3r(0.0, -1.0, ballRadius + 0.01), Quaternion4r::Identity()), Vector3r(0.0, 4.0, 0.0), Vector3r::Zero());
-        physics::RigidProps ballProps = physics::RigidProps::withDensity((real_t)1000.0);
-        engine.addRigidBody(ballShape, ballState, ballProps);
+        engine.addRigidBody(SphereShape(ballRadius), BodyState().position(Vector3r(0.0, -1.0, ballRadius + 0.01)).velocity(Vector3r(0.0, 4.0, 0.0)), RigidProps().density((real_t)1000.0));
     }
 };

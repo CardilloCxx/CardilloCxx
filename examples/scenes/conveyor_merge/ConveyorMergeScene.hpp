@@ -20,7 +20,7 @@ class ConveyorMergeScene : public SceneBase {
    public:
     const char* sceneName() const override { return "conveyor_merge"; }
 
-    void populate(physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         const auto& cfg = engine.config();
         const real_t h = cfg.sceneParam("waterfall_height", (real_t)0.01);
         const real_t vMerge = cfg.sceneParam("merge_speed", (real_t)2.2);
@@ -35,8 +35,8 @@ class ConveyorMergeScene : public SceneBase {
         const real_t beltHalfThickness = (real_t)0.05;
 
         // Merge belt: x in [-10, 2], y in [-0.65, 0.65], surface at z = 0, moving along -x.
-        const auto merge = engine.addStaticBody(physics::CubeShape(Vector3r(6.0, mergeHalfWidth, beltHalfThickness)),
-                                                physics::BodyState(physics::Pose(Vector3r(-4.0, 0.0, -beltHalfThickness))));
+        const auto merge = engine.addStaticBody(CubeShape(Vector3r(6.0, mergeHalfWidth, beltHalfThickness)),
+                                                BodyState().position(Vector3r(-4.0, 0.0, -beltHalfThickness)));
         engine.setSurfaceVelocity(merge, Vector3r(-vMerge, 0, 0));
 
         // Parcel: long side (x) along the direction of motion, i.e. short side leading.
@@ -52,13 +52,11 @@ class ConveyorMergeScene : public SceneBase {
         const real_t length = cfg.sceneParam("infeed_length", (real_t)2.0);
         const std::string infeedMesh = writeInfeedMesh(cfg.output_folder + "/" + cfg.outputPrefix() + "_infeed.obj", parcelStart, -d, mergeHalfWidth, w, length, h,
                                                        2 * beltHalfThickness);
-        physics::MeshShape infeedShape(infeedMesh);
-        infeedShape.convex = true;
-        const auto infeed = engine.addRigidBody(infeedShape, physics::BodyState(physics::Pose(Vector3r::Zero())), physics::RigidProps{});  // no mass: static
+        const auto infeed = engine.addStaticBody(MeshShape(infeedMesh).convex(), BodyState());
         engine.setSurfaceVelocity(infeed, vInfeed * d);
 
-        const physics::BodyState state(physics::Pose(parcelStart, Quaternion4r(Eigen::AngleAxis<real_t>(yaw, Vector3r::UnitZ()))), vInfeed * d);
-        m_parcel = engine.addRigidBody(physics::CubeShape(half), state, physics::RigidProps(mass));
+        const BodyState state = BodyState().position(parcelStart).orientation(Quaternion4r(Eigen::AngleAxis<real_t>(yaw, Vector3r::UnitZ()))).velocity(vInfeed * d);
+        m_parcel = engine.addRigidBody(CubeShape(half), state, RigidProps().mass(mass));
         engine.track(m_parcel, "parcel");
 
         auto Idiag = engine.ecs().get<C_InertiaDiag>(m_parcel).I;

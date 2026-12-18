@@ -18,7 +18,7 @@ public:
     ChuteScene() = default;
     ~ChuteScene() = default;
 
-    void populate(physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         using namespace cardillo;
         using namespace misc;
         m_elapsedSinceSpawn = 0.0;
@@ -62,9 +62,7 @@ public:
 
             const Vector3r extents(std::abs(o.sx), std::abs(o.sy), std::abs(o.sz));
 
-            physics::CubeShape shape(extents);
-            physics::BodyState state{physics::Pose(position, orientation)};
-            engine.addStaticBody(shape, state);
+            engine.addStaticBody(CubeShape(extents), BodyState().position(position).orientation(orientation));
 
             maxZ = std::max(maxZ, o.z);
             maxRadius = std::max(maxRadius, std::sqrt(o.x * o.x + o.y * o.y));
@@ -73,7 +71,7 @@ public:
         spawnRandomShapesBatch(engine);
     }
 
-    void updateScene(physics::PhysicsEngine& engine, real_t t) override {
+    void updateScene(PhysicsEngine& engine, real_t t) override {
         m_elapsedSinceSpawn += engine.timeStep();
         if (m_elapsedSinceSpawn < m_spawnInterval) return;
 
@@ -88,7 +86,7 @@ private:
         real_t radius;
     };
 
-    void spawnRandomShapesBatch(physics::PhysicsEngine& engine) {
+    void spawnRandomShapesBatch(PhysicsEngine& engine) {
         using namespace cardillo;
 
         std::uniform_real_distribution<real_t> angleDist((real_t)0.0, (real_t)(2.0 * M_PI));
@@ -160,34 +158,34 @@ private:
             const Vector3r velocity = Vector3r(lateralSpeedDist(m_rng), lateralSpeedDist(m_rng), -fallSpeedDist(m_rng)) + towardCenter;
             const Vector3r angularVelocity(angVelDist(m_rng), angVelDist(m_rng), angVelDist(m_rng));
 
-            physics::BodyState state(physics::Pose(candidatePos, orientation), velocity, angularVelocity);
-            physics::RigidProps props = physics::RigidProps::withDensity((real_t)2500.0);
+            const BodyState state = BodyState().position(candidatePos).orientation(orientation).velocity(velocity).angularVelocity(angularVelocity);
+            const RigidProps props = RigidProps().density((real_t)2500.0);
 
             int shapeType = shapeDist(m_rng);
             
             switch (shapeType) {
                 case 0: { // Cube
-                    physics::CubeShape shape(extents);
+                    CubeShape shape(extents);
                     engine.addRigidBody(shape, state, props);
                     break;
                 }
                 case 1: { // Sphere (Averaging dimensions for radius)
                     real_t radius = (sx + sy + sz) / (real_t)3.0;
-                    physics::SphereShape shape(radius);
+                    SphereShape shape(radius);
                     engine.addRigidBody(shape, state, props);
                     break;
                 }
                 case 2: { // Cylinder
                     real_t radius = (sx + sy) / (real_t)2.0; 
                     real_t height = sz; // Removed * 2.0 (engine interprets as half-height)
-                    physics::CylinderShape shape(radius, height);
+                    CylinderShape shape(radius, height);
                     engine.addRigidBody(shape, state, props);
                     break;
                 }
                 case 3: { // Cone
                     real_t radius = (sx + sy) / (real_t)2.0;
                     real_t height = sz; // Removed * 2.0 (engine interprets as half-height)
-                    physics::ConeShape shape(radius, height);
+                    ConeShape shape(radius, height);
                     engine.addRigidBody(shape, state, props);
                     break;
                 }

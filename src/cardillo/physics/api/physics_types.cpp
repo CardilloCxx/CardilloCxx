@@ -191,10 +191,14 @@ real_t BeamCrossSection::sectionModulus() const {
 
 BeamHullShape::BeamHullShape(const BeamCrossSection& cs, float len) : cross_section(cs), length(len) {}
 
-BeamSpringParams::BeamSpringParams(const Vector3r& Ke_in, const Vector3r& Kf_in, real_t dampingFactor_in)
-    : Ke_direct(Ke_in), Kf_direct(Kf_in), dampingFactor(dampingFactor_in) {}
+BeamSprings BeamSprings::fromStiffness(const Vector3r& Ke_in, const Vector3r& Kf_in) {
+    BeamSprings p;
+    p.Ke_direct = Ke_in;
+    p.Kf_direct = Kf_in;
+    return p;
+}
 
-Vector3r BeamSpringParams::Ke(real_t segLen, const BeamCrossSection& sec) const {
+Vector3r BeamSprings::Ke(real_t segLen, const BeamCrossSection& sec) const {
     if (Ke_direct.has_value()) return Ke_direct->cwiseProduct(scaleKe);
     const real_t G = E / ((real_t)2.0 * ((real_t)1.0 + nu));
     const real_t A = sec.area();
@@ -202,28 +206,53 @@ Vector3r BeamSpringParams::Ke(real_t segLen, const BeamCrossSection& sec) const 
     return base.cwiseProduct(scaleKe);
 }
 
-Vector3r BeamSpringParams::Kf(real_t segLen, const BeamCrossSection& sec) const {
+Vector3r BeamSprings::Kf(real_t segLen, const BeamCrossSection& sec) const {
     if (Kf_direct.has_value()) return Kf_direct->cwiseProduct(scaleKf);
     const real_t G = E / ((real_t)2.0 * ((real_t)1.0 + nu));
     Vector3r base(G * sec.torsionConstant() / segLen, E * sec.Iy() / segLen, E * sec.Iz() / segLen);
     return base.cwiseProduct(scaleKf);
 }
 
-void BeamSpringParams::setDampingFromFactor(real_t d) { dampingFactor = d; }
+BeamSprings& BeamSprings::damping(real_t factor) {
+    dampingFactor = factor;
+    return *this;
+}
 
-BeamSpringParams& BeamSpringParams::relaxedInInitialConfiguration() {
+BeamSprings& BeamSprings::axialScale(real_t s) {
+    scaleKe[0] = s;
+    return *this;
+}
+
+BeamSprings& BeamSprings::shearScale(real_t s) {
+    scaleKe[1] = s;
+    scaleKe[2] = s;
+    return *this;
+}
+
+BeamSprings& BeamSprings::torsionScale(real_t s) {
+    scaleKf[0] = s;
+    return *this;
+}
+
+BeamSprings& BeamSprings::bendingScale(real_t y, real_t z) {
+    scaleKf[1] = y;
+    scaleKf[2] = z;
+    return *this;
+}
+
+BeamSprings& BeamSprings::relaxedInInitialConfiguration() {
     restConfiguration = BeamRestConfiguration::Initial;
     axialPretension.reset();
     return *this;
 }
 
-BeamSpringParams& BeamSpringParams::relaxedInStraightConfiguration() {
+BeamSprings& BeamSprings::relaxedInStraightConfiguration() {
     restConfiguration = BeamRestConfiguration::Straight;
     axialPretension.reset();
     return *this;
 }
 
-BeamSpringParams& BeamSpringParams::withAxialPretension(real_t relativeStrain) {
+BeamSprings& BeamSprings::withAxialPretension(real_t relativeStrain) {
     if (!(relativeStrain > (real_t)-1) || !std::isfinite(relativeStrain)) {
         throw std::invalid_argument("Beam axial strain must be finite and greater than -1");
     }
@@ -231,15 +260,10 @@ BeamSpringParams& BeamSpringParams::withAxialPretension(real_t relativeStrain) {
     return *this;
 }
 
-BeamSpringParams BeamSpringParams::fromMaterial(real_t E_in, real_t nu_in, real_t axialScale, real_t shearScale, 
-                                                 real_t torsionScale, real_t bendYScale, real_t bendZScale, 
-                                                 real_t dampingFactor_in) {
-    BeamSpringParams p;
+BeamSprings BeamSprings::fromMaterial(real_t E_in, real_t nu_in) {
+    BeamSprings p;
     p.E = E_in;
     p.nu = nu_in;
-    p.scaleKe = Vector3r(axialScale, shearScale, shearScale);
-    p.scaleKf = Vector3r(torsionScale, bendYScale, bendZScale);
-    p.dampingFactor = dampingFactor_in;
     return p;
 }
 

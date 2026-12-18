@@ -11,7 +11,7 @@ public:
     DzhanibekovScene() = default;
     ~DzhanibekovScene() override = default;
 
-    void populate(cardillo::physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         using namespace cardillo;
 
         const real_t mass = (real_t)1.0;
@@ -20,14 +20,10 @@ public:
         const real_t c = (real_t)1.0;
         const real_t eps = (real_t)1e-3;
         const real_t Omega = (real_t)10.0;
-        const Vector3r position = Vector3r::Zero();
-        const Quaternion4r orientation = Quaternion4r::Identity();
-    physics::CubeShape shape{Vector3r(a / 2, b / 2, c / 2)};
-        const Vector3r linearVelocity = Vector3r::Zero();
         // const Vector3r angularVelocity(Omega, eps, eps);
         const Vector3r angularVelocity(eps, Omega, eps);
         // const Vector3r angularVelocity(eps, eps, Omega);
-    physics::BodyState state(physics::Pose(position, orientation), linearVelocity, angularVelocity); physics::RigidProps props; props.mass = mass; engine.addRigidBody(shape, state, props);
+        engine.addRigidBody(CubeShape(Vector3r(a / 2, b / 2, c / 2)), BodyState().angularVelocity(angularVelocity), RigidProps().mass(mass));
 
         const auto& reg = engine.ecs();
         entt::entity rodEntity = entt::null;

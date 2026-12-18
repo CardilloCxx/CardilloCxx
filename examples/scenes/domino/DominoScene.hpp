@@ -13,17 +13,16 @@ public:
     DominoScene() = default;
     ~DominoScene() override = default;
 
-    void populate(physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         using namespace cardillo;
 
         // Create a ground plate (static cube via unified API)
-        physics::CubeShape groundShape{Vector3r(3.0, 3.0, 0.05)};
-        physics::BodyState groundState(physics::Pose(Vector3r(0.0, 0.0, -0.05)));
+        const CubeShape groundShape(Vector3r(3.0, 3.0, 0.05));
+        const BodyState groundState = BodyState().position(Vector3r(0.0, 0.0, -0.05));
 
         // ground as free rigid body with constraints
-        // auto ground = engine.addRigidBody(groundShape, groundState, physics::RigidProps::withDensity(100.0));
-        // engine.addTranslationalConstraint(ground, entt::null, physics::JointFrame(ground));
-        // engine.addRotationConstraint(ground, entt::null, physics::JointFrame(ground));
+        // auto ground = engine.addRigidBody(groundShape, groundState, RigidProps().density(100.0));
+        // engine.addFixed(ground);
 
         // alternative: ground as static body
         engine.addStaticBody(groundShape, groundState);
@@ -43,22 +42,16 @@ public:
 
         // sphere falling on the tower
         // auto sphere = engine.addRigidBody(
-        //     physics::SphereShape{0.05}, 
-        //     physics::BodyState{
-        //         physics::Pose(Vector3r(0.0, 0.0, 1.5)), // position
-        //         Vector3r(0.0, 0.0, -1.0), // linear velocity
-        //         Vector3r(5.0, 0.0, 0.0)}, // angular velocity
-        //     physics::RigidProps::withDensity(19250.0)
+        //     SphereShape{0.05}, 
+        //     BodyState().position(Vector3r(0.0, 0.0, 1.5)).velocity(Vector3r(0.0, 0.0, -1.0)).angularVelocity(Vector3r(5.0, 0.0, 0.0)),
+        //     RigidProps().density(19250.0)
         // );
 
         // sphere crashing the tower
         // auto sphere = engine.addRigidBody(
-        //     physics::SphereShape{0.05}, 
-        //     physics::BodyState{
-        //         physics::Pose(Vector3r(0.3, 0.0, 0.1)), // position
-        //         Vector3r(-5.0, 0.0, 0.0), // linear velocity
-        //         Vector3r(0.0, 0.0, 0.0)}, // angular velocity
-        //     physics::RigidProps::withDensity(19250.0)
+        //     SphereShape{0.05}, 
+        //     BodyState().position(Vector3r(0.3, 0.0, 0.1)).velocity(Vector3r(-5.0, 0.0, 0.0)),
+        //     RigidProps().density(19250.0)
         // );
 
         // auto helixSpline = misc::HelixSpline(Vector3r(0.0, 0.0, 1.3), -Vector3r::UnitZ(), (real_t)0.1, (real_t)0.15, (real_t)10.0, Vector3r::UnitX());
@@ -81,7 +74,7 @@ private:
     }
 
     void spawnDominoTowerStructure(
-        physics::PhysicsEngine& engine,
+        PhysicsEngine& engine,
         int layers,
         int N,
         const Vector3r& half,
@@ -110,7 +103,7 @@ private:
             c.y() += offsetY;
             const real_t z = baseCenter.z() + half.z() + (real_t)k * ( (real_t)2.0 * half.z() + extraLayerGap );
             c.z() = z;  
-            physics::CubeShape shape{half};
+            CubeShape shape{half};
             Quaternion4r q = Quaternion4r::Identity();
             if (alongY) {
                 // rotate 90 deg about Z to align long axis along Y
@@ -125,9 +118,7 @@ private:
                 vel = Vector3r(4.0, 0.0, -1.0) * 2;
             }
 
-            physics::BodyState state(physics::Pose(c, q), vel, Vector3r::Zero());
-            physics::RigidProps props; props.mass = m;
-            engine.addRigidBody(shape, state, props);
+            engine.addRigidBody(shape, BodyState().position(c).orientation(q).velocity(vel), RigidProps().mass(m));
 
         };
 

@@ -179,13 +179,16 @@ class LinearDistanceConstraint : public ConstraintPattern {
    public:
     // B1_r_C1P1, B2_r_C2P2: attachment points relative to the centers of mass, body bases
     LinearDistanceConstraint(entt::registry& reg, entt::entity e1, entt::entity e2, const Vector3r& B1_r_C1P1 = Vector3r::Zero(), const Vector3r& B2_r_C2P2 = Vector3r::Zero(),
-                             real_t stiffness = std::numeric_limits<real_t>::infinity(), real_t damping = (real_t)0, real_t targetDistance = (real_t)-1.0)
-        : ConstraintPattern(reg, e1, e2, 1), m_k(stiffness), m_d(damping), L0(targetDistance) {
+                             real_t stiffness = std::numeric_limits<real_t>::infinity(), real_t damping = (real_t)0, std::optional<real_t> length = std::nullopt)
+        : ConstraintPattern(reg, e1, e2, 1), m_k(stiffness), m_d(damping) {
         m_B1_r_C1P1 = B1_r_C1P1;
         m_B2_r_C2P2 = B2_r_C2P2;
-        const Attachments at = computeAttachments();
-        if (L0 < (real_t)0)
+        if (length) {
+            L0 = *length;
+        } else {
+            const Attachments at = computeAttachments();
             L0 = (at.I_r_OP2 - at.I_r_OP1).norm();
+        }
     }
 
     ConstraintResult getConstraint() const override;
@@ -197,7 +200,7 @@ class LinearDistanceConstraint : public ConstraintPattern {
    private:
     real_t m_k{(real_t)0};
     real_t m_d{(real_t)0};
-    real_t L0{(real_t)-1.0};  // rest length
+    real_t L0{(real_t)0};  // rest length
     real_t scalarVelocity = (real_t)0;
 };
 
@@ -260,13 +263,13 @@ class TranslationRotationConstraint : public ConstraintPattern {
 // Kf: [F1, F2, F3] stiffnesses for torsion/bending
 class BeamConstraint : public ConstraintPattern {
    public:
-    BeamConstraint(entt::registry& reg, entt::entity e1, entt::entity e2, const physics::BeamSpringParams& springs, const physics::BeamCrossSection& section);
+    BeamConstraint(entt::registry& reg, entt::entity e1, entt::entity e2, const physics::BeamSprings& springs, const physics::BeamCrossSection& section);
 
     // Fill W and compliance vectors for 6 beam rows
     ConstraintResult getConstraint() const override;
 
    private:
-    physics::BeamSpringParams m_springs{};
+    physics::BeamSprings m_springs{};
     physics::BeamCrossSection m_section{};
     Vector3r m_gamma0{Vector3r::Zero()};
     Vector3r m_kappa0{Vector3r::Zero()};

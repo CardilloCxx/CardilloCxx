@@ -41,27 +41,30 @@ Both can be read and set in either basis, ``Basis::Inertial`` or ``Basis::Body``
    * - ``pointVelocity(B_r_CP, Basis)`` (BodyState)
      - Velocity of the body-fixed point P in the given basis.
 
-Bodies are created from a ``BodyState``:
+Bodies are created from a ``BodyState``, built with chained setters in any order. The
+velocities keep the basis they are given in: ``velocity`` defaults to the inertial basis,
+``angularVelocity`` to the body basis.
 
 .. code-block:: cpp
 
    using namespace cardillo::physics;
 
    // Position only (identity orientation, at rest)
-   BodyState s1(Pose(Vector3r(0, 0, 1)));
+   BodyState s1 = BodyState().position(Vector3r(0, 0, 1));
 
    // Position + orientation
-   BodyState s2(Pose(Vector3r(0, 0, 1), Quaternion4r(AngleAxis3r(M_PI / 4, Vector3r::UnitZ()))));
+   BodyState s2 = BodyState().position(Vector3r(0, 0, 1)).orientation(Quaternion4r(AngleAxis3r(M_PI / 4, Vector3r::UnitZ())));
 
-   // Pose + velocity of the center of mass (inertial basis) + angular velocity (body basis)
-   BodyState s3(Pose(Vector3r(0, 0, 1)), Vector3r(0, 0, -0.5), Vector3r(0, 1, 0));
+   // Velocity of the center of mass (inertial basis) + angular velocity (body basis)
+   BodyState s3 = BodyState().position(Vector3r(0, 0, 1)).velocity(Vector3r(0, 0, -0.5)).angularVelocity(Vector3r(0, 1, 0));
 
    // Angular velocity given in the inertial basis
-   BodyState s4(Pose(Vector3r(0, 0, 1), q_IB));
-   s4.setAngularVelocity(I_omega, Basis::Inertial);
+   BodyState s4 = BodyState().pose(Pose(Vector3r(0, 0, 1), q_IB)).angularVelocity(I_omega, Basis::Inertial);
 
-   // Moving rigidly with another body: pose relative to the reference's center of mass and basis
-   BodyState s5 = engine.stateRelativeTo(parentEntity, Pose(B_r_CP, q_rel));
+   // Relative to another body: position and orientation in the parent's frame (center of mass, body
+   // basis). The engine resolves it when the body is created; the body then moves rigidly with the
+   // parent plus the velocities given here.
+   BodyState s5 = BodyState().relativeTo(parentEntity).position(R_r_RC).orientation(q_RB);
 
 The state of an existing body is read with ``engine.getPose(e)`` and ``engine.getBodyState(e)``.
 
@@ -74,48 +77,38 @@ The state of an existing body is read with ``engine.getPose(e)`` and ``engine.ge
 RigidProps
 ~~~~~~~~~~
 
-``RigidProps`` controls mass, friction,
-and pipeline participation:
+``RigidProps`` controls mass, friction, restitution and pipeline participation, with chained
+setters:
 
 .. list-table::
    :header-rows: 1
-   :widths: 22 18 60
+   :widths: 30 70
 
-   * - Field
-     - Default
+   * - Setter
      - Meaning
-   * - ``mass``
-     - ``nullopt``
-     - Explicit mass in kg. Takes priority over ``density``. If both
-       ``mass`` and ``density`` are unset the body is created with zero mass
-       (treated as static by the integrator).
-   * - ``density``
-     - ``nullopt``
-     - Density in kg/m³. The factory multiplies this by the shape's computed
-       volume to obtain the mass. Use ``RigidProps::withDensity(rho)`` as a
-       named constructor.
-   * - ``friction``
-     - ``-1``
-     - Per-body Coulomb coefficient. A negative value means "use the global
-       default" from ``Config::friction_default_mu``. Set a positive value
-       to override per body.
-   * - ``collidable``
-     - ``true``
-     - Register this body with the collision system. Set ``false`` for
-       invisible constraint anchors or bodies that must never touch anything.
-   * - ``visual``
-     - ``true``
-     - Include this body in VTK output. Set ``false`` to hide helper bodies.
+   * - ``mass(m)``
+     - Mass in kg. Takes priority over ``density``.
+   * - ``density(rho)``
+     - Density in kg/m³, multiplied by the shape's volume to obtain the mass.
+   * - ``friction(mu)``
+     - Coulomb coefficient of the body; ``Config::friction_default_mu`` if not set.
+   * - ``restitution(e_N, e_T)``
+     - Normal and tangential coefficients of restitution;
+       ``Config::restitution_default_normal`` / ``_tangential`` if not set.
+   * - ``noCollider()``
+     - The body gets no collider and takes part in no contact (e.g. constraint anchors).
+   * - ``invisible()``
+     - Leave the body out of the VTK output (helper bodies).
+
+A dynamic body (``addRigidBody``) needs a positive mass or density; a static body
+(``addStaticBody``) has neither. Both throw otherwise.
 
 .. code-block:: cpp
 
-   // Explicit mass
-   RigidProps p1(1.0);                       // 1 kg, default friction
-   RigidProps p2(1.0, 0.3);                  // 1 kg, μ = 0.3
-   RigidProps p3(1.0, 0.3, /*vis=*/true, /*coll=*/false); // no collision
-
-   // Density-based
-   RigidProps p4 = RigidProps::withDensity(7750.0); // steel
+   RigidProps().mass(1.0)                    // 1 kg, default friction
+   RigidProps().mass(1.0).friction(0.3)      // 1 kg, μ = 0.3
+   RigidProps().mass(1.0).noCollider()       // no collision
+   RigidProps().density(7750.0)              // steel
 
 Shape types
 -----------
@@ -255,7 +248,7 @@ Typically used with :cpp:func:`addStaticBody() <cardillo::physics::PhysicsEngine
   with a non-zero mass will produce an undefined inertia. Always use
   :cpp:func:`addStaticBody() <cardillo::physics::PhysicsEngine::addStaticBody>` for floor planes.
 
-:cpp:struct:`MeshShape <cardillo::physics::MeshShape>`
+:cpp:class:`MeshShape <cardillo::physics::MeshShape>`
 ~~~~~~~~~
 
 A triangle mesh loaded from an OBJ or STL file. The engine normalises the
@@ -265,43 +258,33 @@ multiple bodies without re-loading.
 
 .. code-block:: cpp
 
-   MeshShape(std::string path,
-             Vector3r scale = {1,1,1},
-             bool use_bbox_collider = false,
-             bool show_collider     = false)
+   MeshShape link("res/meshes/double_pendulum/link1.stl");
 
-   MeshShape link("res/meshes/double_pendulum/link1.stl",
-                  Vector3r(1, 1, 1));          // unit scale
-
-   MeshShape approx("res/meshes/complex.obj",
-                    Vector3r(0.001, 0.001, 0.001),  // STL in mm → m
-                    true,   // use bounding-box collider (faster)
-                    false); // don't render the bounding box
+   MeshShape approx = MeshShape("res/meshes/complex.obj")
+                          .scale(Vector3r::Constant(0.001))  // STL in mm → m
+                          .boundingBoxCollider();            // faster collision
 
 .. list-table::
    :header-rows: 1
 
-   * - Field
+   * - Setter
      - Meaning
-   * - ``path``
-     - Path to the OBJ or STL file on disk.
-   * - ``scale``
+   * - ``scale(s)``
      - Per-axis scale applied to the mesh on load. Use ``(0.001, 0.001, 0.001)``
        to convert millimetre STL exports to metres.
-   * - ``use_bbox_collider``
+   * - ``boundingBoxCollider()``
      - Replace the exact mesh hull with its axis-aligned bounding box for
        collision. Much faster for complex meshes where exact geometry is not
        needed.
-   * - ``show_collider``
-     - When using ``use_bbox_collider``, also draw the bounding box in the VTK
+   * - ``showCollider()``
+     - With ``boundingBoxCollider()``, also draw the bounding box in the VTK
        output.
-   * - ``convex``
+   * - ``convex()``
      - Collide with the mesh as a convex polyhedron built from its vertices and
-       triangles (the mesh must be closed and convex; set the member,
-       ``shape.convex = true``). A general triangle mesh yields only one contact
-       point per intersecting triangle, so a box lying on a few large triangles
-       is supported by too few points; a convex collider yields full contact
-       patches like the primitives.
+       triangles (the mesh must be closed and convex). A general triangle mesh
+       yields only one contact point per intersecting triangle, so a box lying on
+       a few large triangles is supported by too few points; a convex collider
+       yields full contact patches like the primitives.
 
 .. note::
    For dynamic mesh bodies, the position of the ``BodyState`` is interpreted as an
@@ -315,11 +298,8 @@ Dynamic vs. static bodies
 :cpp:func:`addRigidBody <cardillo::physics::PhysicsEngine::addRigidBody>`
 ~~~~~~~~~~~~~~~~
 
-Creates a body that becomes **dynamic** only when the resolved mass is
-positive. If mass and density are both unset (or resolve to zero), the factory
-still creates the body's pose, shape, visual, and collision components, but it
-does not add :cpp:struct:`C_PhysicsObject <cardillo::C_PhysicsObject>` / rigid-body mass-inertia data, so the solver
-treats the body as static.
+Creates a **dynamic** body. ``props`` needs a positive mass or density; otherwise
+the call throws (use ``addStaticBody`` for static bodies).
 
 .. code-block:: cpp
 
@@ -329,13 +309,14 @@ treats the body as static.
 ~~~~~~~~~~~~~~~~~
 
 Creates a **static** obstacle with zero mass. It participates in collision
-detection but never moves under forces or constraints.
+detection but never moves under forces or constraints. An optional ``RigidProps``
+without mass or density sets friction, restitution and the flags.
 
 .. code-block:: cpp
 
    entt::entity floor = engine.addStaticBody(
        PlaneShape(Vector3r::UnitZ(), Vector3r::UnitY(), 10, 10),
-       BodyState{});  // at origin, default orientation
+       BodyState());  // at origin, default orientation
 
 Other body types
 ----------------
@@ -352,7 +333,7 @@ Useful for simple particle simulations or as massless probe points.
        real_t mass,        // kg
        Vector3r x0,        // initial position
        Vector3r v0,        // initial velocity
-       real_t radius = 0.05  // visual sphere radius
+       real_t radius       // collision and visual sphere radius
    );
 
 Height-field obstacles
@@ -381,16 +362,12 @@ a point mass; edges become spring constraints.
 .. code-block:: cpp
 
    std::vector<entt::entity> nodes = engine.addSoftBody(
-       std::string objPath,                           // OBJ surface mesh
-       real_t stiffness,                              // spring stiffness (N/m)
-       real_t damping,                                // spring damping (Ns/m)
-       Vector3r position        = Vector3r::Zero(),
-       Quaternion4r orientation = Quaternion4r::Identity(),
-       Vector3r linearVelocity  = Vector3r::Zero(),
-       Vector3r angularVelocity = Vector3r::Zero(),
-       real_t totalMass  = 0.0,   // 0 → use per-node defaults
-       real_t nodeRadius = 0.02   // visual/collision radius per node
-   );
+       SoftBodyDesc("res/meshes/sphere.obj")      // OBJ surface mesh
+           .stiffness(1e4)                        // edge springs (N/m), rigid if not set
+           .damping(1.0)                          // edge dampers (Ns/m)
+           .mass(0.5)                             // total mass, required
+           .state(BodyState().position(p).velocity(v))
+           .nodeRadius(0.02));                    // collision radius per node
 
 The returned vector contains one ``entt::entity`` per mesh vertex. You can
 attach constraints or trajectories to individual nodes.
@@ -399,12 +376,14 @@ Disabling collisions between a pair
 ------------------------------------
 
 After adding bodies, suppress specific pairs that you know will never (or
-should never) collide, most commonly a body and its constraint anchor:
+should never) collide, most commonly a body and its constraint anchor (for the two
+bodies of a joint, ``noCollision()`` on the joint parameters does the same, see
+:doc:`constraints`):
 
 .. code-block:: cpp
 
-   engine.disableCollisionBetween(anchor, arm);
+   engine.disableCollision(anchor, arm);
 
-For a node of a beam with hull colliders (``BeamColliderMode::InterSegmentHull``)
+For a node of a beam with hull colliders (``BeamDesc::hullCollider()``)
 the call covers both segments at the node (one at a beam end), e.g. a belt end
 node welded to a carriage.

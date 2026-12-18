@@ -49,7 +49,7 @@ inline real_t computeVolume(const RigidShape& shape, const World* system = nullp
                 return 0.0;
             } else if constexpr (std::is_same_v<T, MeshShape>) {
                 if (!system) return 0.0;
-                return system->assets().getMesh(s.path, s.scale, true).volume;
+                return system->assets().getMesh(s.path(), s.scale(), true).volume;
             } else if constexpr (std::is_same_v<T, BeamHullShape>) {
                 return s.cross_section.area() * s.length;
             } else {
@@ -88,7 +88,7 @@ inline Vector3r computeUnitInertia(const RigidShape& shape, const World* system)
             } else if constexpr (std::is_same_v<T, PlaneShape>) {
                 return Vector3r::Zero();
             } else if constexpr (std::is_same_v<T, MeshShape>) {
-                return system->assets().getMesh(s.path, s.scale, true).inertia_diag_unit / ((real_t)computeVolume(s, system));
+                return system->assets().getMesh(s.path(), s.scale(), true).inertia_diag_unit / ((real_t)computeVolume(s, system));
             } else if constexpr (std::is_same_v<T, BeamHullShape>) {
                 const real_t area = s.cross_section.area();
                 const real_t Iy = s.cross_section.Iy();
@@ -107,10 +107,10 @@ inline Vector3r computeUnitInertia(const RigidShape& shape, const World* system)
 
 inline real_t getMass(const RigidShape& shape, const physics::RigidProps& props, const World* system) {
     // Use explicit mass if provided
-    if (props.mass.has_value()) return std::max((real_t)0, props.mass.value());
+    if (props.mass().has_value()) return std::max((real_t)0, *props.mass());
 
     // Otherwise, use density if available
-    const real_t density = props.density.value_or(0);
+    const real_t density = props.density().value_or(0);
     if (density <= 0) return 0;
 
     const real_t volume = computeVolume(shape, system);
@@ -138,17 +138,17 @@ entt::entity RigidBodyFactory::create(World& system, const physics::RigidShape& 
     reg.emplace<C_LinearAcceleration3>(e, Vector3r::Zero());
     reg.emplace<C_AngularAcceleration3>(e, Vector3r::Zero());
 
-    const bool wantsColliderVisual = std::holds_alternative<MeshShape>(shape) && std::get<MeshShape>(shape).show_collider;
+    const bool wantsColliderVisual = std::holds_alternative<MeshShape>(shape) && std::get<MeshShape>(shape).showsCollider();
 
-    if (props.visual || wantsColliderVisual) reg.emplace<C_VisualObject>(e);
+    if (props.isVisible() || wantsColliderVisual) reg.emplace<C_VisualObject>(e);
 
-    if (props.collidable && !cfg.collision_disable_all) reg.emplace<C_Collidable>(e);
+    if (props.isCollidable() && !cfg.collision_disable_all) reg.emplace<C_Collidable>(e);
 
-    const real_t mu = (props.friction >= (real_t)0) ? props.friction : cfg.friction_default_mu;
+    const real_t mu = props.friction().value_or(cfg.friction_default_mu);
     reg.emplace<C_Friction>(e, mu);
 
-    const real_t restN = (props.restitution_normal >= (real_t)0) ? props.restitution_normal : cfg.restitution_default_normal;
-    const real_t restT = (props.restitution_tangential >= (real_t)0) ? props.restitution_tangential : cfg.restitution_default_tangential;
+    const real_t restN = props.restitutionNormal().value_or(cfg.restitution_default_normal);
+    const real_t restT = props.restitutionTangential().value_or(cfg.restitution_default_tangential);
     reg.emplace<C_Restitution>(e, std::max((real_t)0, restN), std::max((real_t)0, restT));
 
     // --- Helper for adding dynamic tags of rigid body ---
@@ -171,8 +171,8 @@ entt::entity RigidBodyFactory::create(World& system, const physics::RigidShape& 
         void operator()(const CubeShape& s) const {
             const real_t mass = getMass(s, props, &system);
 
-            if (props.visual) reg.emplace<C_CubeVisualTag>(e);
-            if (props.collidable && !cfgRef.collision_disable_all) reg.emplace<C_Collider_Cube>(e, Vector3r::Zero(), s.halfExtents, Quaternion4r::Identity());
+            if (props.isVisible()) reg.emplace<C_CubeVisualTag>(e);
+            if (props.isCollidable() && !cfgRef.collision_disable_all) reg.emplace<C_Collider_Cube>(e, Vector3r::Zero(), s.halfExtents, Quaternion4r::Identity());
             reg.emplace<C_Cube>(e, Vector3r::Zero(), s.halfExtents, Quaternion4r::Identity());
 
             if (mass > 0) addRigidBodyFn(mass, getInertia(s, mass, &system));
@@ -181,8 +181,8 @@ entt::entity RigidBodyFactory::create(World& system, const physics::RigidShape& 
         void operator()(const SphereShape& s) const {
             const real_t mass = getMass(s, props, &system);
 
-            if (props.visual) reg.emplace<C_PointVisualTag>(e);
-            if (props.collidable && !cfgRef.collision_disable_all) reg.emplace<C_Collider_Sphere>(e);
+            if (props.isVisible()) reg.emplace<C_PointVisualTag>(e);
+            if (props.isCollidable() && !cfgRef.collision_disable_all) reg.emplace<C_Collider_Sphere>(e);
             reg.emplace<C_Radius>(e, s.radius);
 
             if (mass > 0) addRigidBodyFn(mass, getInertia(s, mass, &system));
@@ -191,8 +191,8 @@ entt::entity RigidBodyFactory::create(World& system, const physics::RigidShape& 
         void operator()(const CylinderShape& s) const {
             const real_t mass = getMass(s, props, &system);
 
-            if (props.visual) reg.emplace<C_CylinderVisualTag>(e);
-            if (props.collidable && !cfgRef.collision_disable_all) reg.emplace<C_Collider_Cylinder>(e, s.radius, s.halfLength);
+            if (props.isVisible()) reg.emplace<C_CylinderVisualTag>(e);
+            if (props.isCollidable() && !cfgRef.collision_disable_all) reg.emplace<C_Collider_Cylinder>(e, s.radius, s.halfLength);
             reg.emplace<C_Cylinder>(e, s.radius, s.halfLength);
 
             if (mass > 0) addRigidBodyFn(mass, getInertia(s, mass, &system));
@@ -201,8 +201,8 @@ entt::entity RigidBodyFactory::create(World& system, const physics::RigidShape& 
         void operator()(const CapsuleShape& s) const {
             const real_t mass = getMass(s, props, &system);
 
-            if (props.visual) reg.emplace<C_CapsuleVisualTag>(e);
-            if (props.collidable && !cfgRef.collision_disable_all) reg.emplace<C_Collider_Capsule>(e, s.radius, s.halfLength, s.A_BS);
+            if (props.isVisible()) reg.emplace<C_CapsuleVisualTag>(e);
+            if (props.isCollidable() && !cfgRef.collision_disable_all) reg.emplace<C_Collider_Capsule>(e, s.radius, s.halfLength, s.A_BS);
             reg.emplace<C_Capsule>(e, s.radius, s.halfLength, s.A_BS);
 
             if (mass > 0) addRigidBodyFn(mass, getInertia(s, mass, &system));
@@ -211,40 +211,40 @@ entt::entity RigidBodyFactory::create(World& system, const physics::RigidShape& 
         void operator()(const ConeShape& s) const {
             const real_t mass = getMass(s, props, &system);
 
-            if (props.visual) reg.emplace<C_ConeVisualTag>(e);
-            if (props.collidable && !cfgRef.collision_disable_all) reg.emplace<C_Collider_Cone>(e, s.radius, s.height);
+            if (props.isVisible()) reg.emplace<C_ConeVisualTag>(e);
+            if (props.isCollidable() && !cfgRef.collision_disable_all) reg.emplace<C_Collider_Cone>(e, s.radius, s.height);
             reg.emplace<C_Cone>(e, s.radius, s.height);
 
             if (mass > 0) addRigidBodyFn(mass, getInertia(s, mass, &system));
         }
 
         void operator()(const PlaneShape& s) const {
-            if (props.visual) reg.emplace<C_PlaneVisualTag>(e);
-            if (props.collidable && !cfgRef.collision_disable_all) reg.emplace<C_Collider_Plane>(e, s.normal, s.up, s.sizeX, s.sizeY);
+            if (props.isVisible()) reg.emplace<C_PlaneVisualTag>(e);
+            if (props.isCollidable() && !cfgRef.collision_disable_all) reg.emplace<C_Collider_Plane>(e, s.normal, s.up, s.sizeX, s.sizeY);
             reg.emplace<C_Plane>(e, s.normal, s.up, s.sizeX, s.sizeY);
         }
 
         void operator()(const MeshShape& s) const {
-            if (props.visual) reg.emplace<C_MeshVisualTag>(e);
+            if (props.isVisible()) reg.emplace<C_MeshVisualTag>(e);
             const real_t mass = getMass(s, props, &system);
             const bool dynamic = mass > 0;
-            reg.emplace<C_Mesh>(e, s.path, s.scale, dynamic);
-            const MeshAsset& asset = system.assets().getMesh(s.path, s.scale, dynamic);
+            reg.emplace<C_Mesh>(e, s.path(), s.scale(), dynamic);
+            const MeshAsset& asset = system.assets().getMesh(s.path(), s.scale(), dynamic);
 
-            if (props.collidable && !cfgRef.collision_disable_all) {
-                if (s.use_bbox_collider) {
+            if (props.isCollidable() && !cfgRef.collision_disable_all) {
+                if (s.hasBoundingBoxCollider()) {
                     Vector3r center = Vector3r::Zero();
                     Vector3r he((real_t)0.05, (real_t)0.05, (real_t)0.05);
                     meshAabbFromAsset(asset, center, he);
                     const Quaternion4r q_BS = Quaternion4r::Identity();
                     reg.emplace<C_Collider_Cube>(e, center, he, q_BS);
 
-                    if (s.show_collider) {
+                    if (s.showsCollider()) {
                         reg.emplace<C_Cube>(e, center, he, q_BS);
                         reg.emplace<C_CubeVisualTag>(e);
                     }
                 } else {
-                    reg.emplace<C_Collider_Mesh>(e, s.convex);
+                    reg.emplace<C_Collider_Mesh>(e, s.isConvex());
                 }
             }
 
@@ -255,7 +255,7 @@ entt::entity RigidBodyFactory::create(World& system, const physics::RigidShape& 
                 reg.get<C_Position3>(e).value = state.pose().bodyPointToInertial(asset.com);
                 reg.get<C_Orientation>(e).setValue(q_IB.normalized());
 
-                if (!(asset.volume > 0)) throw std::runtime_error("Dynamic mesh body '" + s.path + "' has no positive volume (open or inverted mesh)");
+                if (!(asset.volume > 0)) throw std::runtime_error("Dynamic mesh body '" + s.path() + "' has no positive volume (open or inverted mesh)");
                 addRigidBodyFn(mass, getInertia(s, mass, &system));
             }
         }
@@ -263,9 +263,9 @@ entt::entity RigidBodyFactory::create(World& system, const physics::RigidShape& 
         void operator()(const BeamHullShape& s) const {
             const real_t mass = getMass(s, props, &system);
 
-            if (props.visual) reg.emplace<C_VisualObject>(e);
+            if (props.isVisible()) reg.emplace<C_VisualObject>(e);
             // Add the empty collider to mark it as potentially active in the collision system. 
-            if (props.collidable && !cfgRef.collision_disable_all) reg.emplace<C_Collider_BeamHull>(e);
+            if (props.isCollidable() && !cfgRef.collision_disable_all) reg.emplace<C_Collider_BeamHull>(e);
             reg.emplace<C_BeamHull>(e, s.cross_section.polygon, s.cross_section.radius);
 
             if (mass > 0) addRigidBodyFn(mass, getInertia(s, mass, &system));

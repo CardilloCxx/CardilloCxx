@@ -13,7 +13,7 @@ public:
     WoodpeckerScene() = default;
     ~WoodpeckerScene() override = default; 
 
-    void populate(cardillo::physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         std::cout << "Populating Woodpecker scene..." << std::endl;
 
         // Toggle: keep the original compliant joint constraint instead of the helical spring.
@@ -23,21 +23,19 @@ public:
         // 1) Static vertical rod as a capsule: radius 1.7mm, height 30cm (halfLength = 0.15)
         const real_t rodRadius = (real_t)0.0017;
         const real_t rodHalfLength = (real_t)0.15; // 30cm total
-        physics::CapsuleShape rodShape(rodRadius, rodHalfLength);
-        physics::BodyState rodState(physics::Pose(Vector3r(0.0,0.0,-0.145)));
-        engine.addStaticBody(rodShape, rodState);
+        engine.addStaticBody(CapsuleShape(rodRadius, rodHalfLength), BodyState().position(Vector3r(0.0, 0.0, -0.145)));
 
         // 2) Dynamic ring and woodpecker meshes (already authored at correct positions)
         //    Use modest densities to compute mass from volume automatically
         const real_t rhoRing = (real_t)400;      // kg/m^3
         const real_t rhoWoodpecker = (real_t)400; // kg/m^3
-        auto ring = engine.addRigidBody(physics::MeshShape(std::string(CARDILLO_SOURCE_DIR) + "/res/meshes/woodpecker_ring.obj"),
-                                     physics::BodyState(physics::Pose(Vector3r::Zero()), Vector3r(0.0, 0.0, 0.0)),
-                                     physics::RigidProps::withDensity(rhoRing));
+        auto ring = engine.addRigidBody(MeshShape(std::string(CARDILLO_SOURCE_DIR) + "/res/meshes/woodpecker_ring.obj"),
+                                     BodyState(),
+                                     RigidProps().density(rhoRing));
 
-        auto pecker = engine.addRigidBody(physics::MeshShape(std::string(CARDILLO_SOURCE_DIR) + "/res/meshes/woodpecker.obj"),
-                                       physics::BodyState(physics::Pose(Vector3r::Zero()), Vector3r(0.0, 0.0, -0.2)),
-                                       physics::RigidProps::withDensity(rhoWoodpecker));
+        auto pecker = engine.addRigidBody(MeshShape(std::string(CARDILLO_SOURCE_DIR) + "/res/meshes/woodpecker.obj"),
+                                       BodyState().velocity(Vector3r(0.0, 0.0, -0.2)),
+                                       RigidProps().density(rhoWoodpecker));
 
         // 3) Place hinge at ring edge (radius 5mm) in -Y direction and offset woodpecker 1cm further -Y
         const real_t ringEdgeRadius = (real_t)0.005; // 5mm
@@ -48,13 +46,12 @@ public:
         //    or replace it by a helical beam spring with fixed rest-length and fixed turns.
         const Vector3r hingeCenter = Vector3r(0, -ringEdgeRadius, 0);
         if (keepOldConstraint) {
-            physics::JointFrame jf = physics::JointFrame(hingeCenter, Matrix33r::Identity(), std::nullopt);
+            JointFrame jf = JointFrame(hingeCenter, Matrix33r::Identity(), std::nullopt);
 
-            engine.addTranslationRotationConstraint(ring, pecker, jf,
-                                               /*K_trans*/ Vector3r(3000, std::numeric_limits<real_t>::infinity(), std::numeric_limits<real_t>::infinity()),
-                                               /*D_trans*/ Vector3r::Zero(),
-                                               /*K_rot*/   Vector3r(0.05, 0.5, 0.05),
-                                               /*D_rot*/   Vector3r::Zero());
+            engine.addJoint(ring, pecker, jf,
+                            JointParams()
+                                .translationStiffness(Vector3r(3000, std::numeric_limits<real_t>::infinity(), std::numeric_limits<real_t>::infinity()))
+                                .rotationStiffness(Vector3r(0.05, 0.5, 0.05)));
         } else {
             using namespace cardillo;
             using namespace misc;
@@ -90,26 +87,14 @@ public:
             std::vector<const misc::SplinePattern*> parts{&helix};
 
         
-            const auto section = physics::BeamCrossSection::round(wireDiameter * 0.5);
-            auto springs = physics::BeamSpringParams::fromMaterial(E, nu);
-            springs.setDampingFromFactor((real_t)0.001);
-            auto props = physics::RigidProps::withDensity(density);
-            props.collidable = false; 
+            const auto section = BeamCrossSection::round(wireDiameter * 0.5);
+            const auto springs = BeamSprings::fromMaterial(E, nu).damping((real_t)0.001);
+            const BeamEnds endpoints = engine.createBeams(parts, BeamDesc(section).springs(springs).segments(segments).props(RigidProps().density(density).noCollider()));
 
-            auto endpoints = engine.createBeams(parts, section, springs,
-                                             physics::BodyState{},
-                                             props,
-                                             segments);
-
-            const Vector3r inf3 = Vector3r::Constant(std::numeric_limits<real_t>::infinity());
-            engine.addTranslationRotationConstraint(endpoints.first, ring,
-                physics::JointFrame(pA, Matrix33r::Identity(), std::nullopt),
-                /*K_trans*/ inf3, /*D_trans*/ Vector3r::Zero(),
-                /*K_rot*/   inf3, /*D_rot*/   Vector3r::Zero());
-            engine.addTranslationRotationConstraint(endpoints.second, pecker,
-                physics::JointFrame(pB, Matrix33r::Identity(), std::nullopt),
-                /*K_trans*/ inf3, /*D_trans*/ Vector3r::Zero(),
-                /*K_rot*/   inf3, /*D_rot*/   Vector3r::Zero());
+            // both ends welded (joint frames at the helix ends, inertial basis)
+            const JointParams weld = JointParams().rotationStiffness(Vector3r::Constant(std::numeric_limits<real_t>::infinity()));
+            engine.addJoint(endpoints.root, ring, JointFrame(pA), weld);
+            engine.addJoint(endpoints.tip, pecker, JointFrame(pB), weld);
         }
 
         // 5) Track entities for output

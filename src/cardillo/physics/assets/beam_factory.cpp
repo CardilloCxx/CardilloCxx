@@ -177,7 +177,7 @@ Matrix33r makeStableFrameFromSample(const BeamSample& s, const Matrix33r* prevFr
 }
 
 std::pair<entt::entity, entt::entity> buildBeamFromSamples(World& sys, const std::vector<BeamSample>& samples, bool loop, const BeamCrossSection& section,
-                                                            const BeamSpringParams& springs, const BodyState& stateDefaults, const RigidProps& propsDefaults,
+                                                            const BeamSprings& springs, const BodyState& stateDefaults, const RigidProps& propsDefaults,
                                                             const Vector3r& splineCOMInertial, collision::CollisionCoal* collision_mgr,
                                                             BeamColliderMode colliderMode) {
 
@@ -227,14 +227,14 @@ std::pair<entt::entity, entt::entity> buildBeamFromSamples(World& sys, const std
         // Relative pretensioning
         // Use the convex hull of adjacent cross-sections for density-based mass calculation.
 
-        RigidProps segProps = propsDefaults;
         real_t massPerSegment = (real_t)0;
-        if (propsDefaults.mass.has_value()) {
-            massPerSegment = *propsDefaults.mass * (segLen / totalLen);
-        } else if (propsDefaults.density.has_value()) {
-            massPerSegment = *propsDefaults.density * (currentSection.area() * segLen);
+        if (propsDefaults.mass().has_value()) {
+            massPerSegment = *propsDefaults.mass() * (segLen / totalLen);
+        } else if (propsDefaults.density().has_value()) {
+            massPerSegment = *propsDefaults.density() * (currentSection.area() * segLen);
         }
-        segProps.mass = (massPerSegment > (real_t)0) ? std::optional<real_t>(massPerSegment) : std::nullopt;
+        RigidProps segProps = propsDefaults;
+        segProps.mass(massPerSegment);  // zero: static segment
 
         // Segment basis B relative to the reference basis R: A_RB (columns: tangent, normal, binormal).
         const Matrix33r A_RB = makeStableFrameFromSample(s, hasPrevFrame ? &prevFrame : nullptr);
@@ -249,8 +249,7 @@ std::pair<entt::entity, entt::entity> buildBeamFromSamples(World& sys, const std
         const Vector3r R_r_SC = s.position - splineCOMInertial;
         Pose segPose = stateDefaults.pose() * Pose(R_r_SC, q_RB);
         segPose.setPosition(segPose.position() + splineCOMInertial);
-        BodyState segState(segPose, stateDefaults.pointVelocity(R_r_SC, Basis::Inertial));
-        segState.setAngularVelocity(stateDefaults.angularVelocity(Basis::Inertial), Basis::Inertial);
+        const BodyState segState = BodyState().pose(segPose).velocity(stateDefaults.pointVelocity(R_r_SC, Basis::Inertial)).angularVelocity(stateDefaults.angularVelocity(Basis::Inertial), Basis::Inertial);
         const entt::entity cur = RigidBodyFactory::create(sys, shape, segState, segProps);
 
         C_BeamElement be_cur;
@@ -277,7 +276,7 @@ std::pair<entt::entity, entt::entity> buildBeamFromSamples(World& sys, const std
             }
             const auto linkSection = section.evaluate(linkAlpha);
 
-            ConstraintFactory::addBeamConstraint(sys, prev, cur, springs, linkSection);
+            ConstraintFactory::addBeamJoint(sys, prev, cur, springs, linkSection);
             if (collision_mgr) collision_mgr->disablePair(prev, cur);
 
             if (auto* hull = sys.ecs().try_get<C_BeamHull>(prev)) {
@@ -303,7 +302,7 @@ std::pair<entt::entity, entt::entity> buildBeamFromSamples(World& sys, const std
     if (loop && root != entt::null && end != entt::null && end != root) {
         const auto currentSection = section.evaluate((real_t)1.0);
 
-        ConstraintFactory::addBeamConstraint(sys, end, root, springs, currentSection);
+        ConstraintFactory::addBeamJoint(sys, end, root, springs, currentSection);
         if (collision_mgr) collision_mgr->disablePair(end, root);
 
         if (auto* hull = sys.ecs().try_get<C_BeamHull>(end)) {
@@ -336,7 +335,7 @@ std::pair<entt::entity, entt::entity> buildBeamFromSamples(World& sys, const std
 
 }  // namespace
 
-std::pair<entt::entity, entt::entity> BeamFactory::createBeam(World& system, const misc::SplinePattern& spline, const BeamCrossSection& section, const BeamSpringParams& springs,
+std::pair<entt::entity, entt::entity> BeamFactory::createBeam(World& system, const misc::SplinePattern& spline, const BeamCrossSection& section, const BeamSprings& springs,
                                                               const BodyState& stateDefaults, const RigidProps& propsDefaults, size_t segments, collision::CollisionCoal* collision_mgr,
                                                             BeamColliderMode colliderMode = BeamColliderMode::RigidBodyPrimitive) {
     std::vector<BeamSample> samples;
@@ -348,7 +347,7 @@ std::pair<entt::entity, entt::entity> BeamFactory::createBeam(World& system, con
     return buildBeamFromSamples(system, samples, spline.isLoop(), section, springs, stateDefaults, propsDefaults, splineCOMInertial, collision_mgr, colliderMode);
 }
 
-std::pair<entt::entity, entt::entity> BeamFactory::createBeams(World& system, const std::vector<const misc::SplinePattern*>& splines, const BeamCrossSection& section, const BeamSpringParams& springs,
+std::pair<entt::entity, entt::entity> BeamFactory::createBeams(World& system, const std::vector<const misc::SplinePattern*>& splines, const BeamCrossSection& section, const BeamSprings& springs,
                                                                const BodyState& stateDefaults, const RigidProps& propsDefaults, size_t segments, collision::CollisionCoal* collision_mgr,
                                                             BeamColliderMode colliderMode = BeamColliderMode::RigidBodyPrimitive) {
     real_t totalLen = (real_t)0;

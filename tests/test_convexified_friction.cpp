@@ -86,8 +86,8 @@ Run simulate(config::SolverType solver, real_t dt, real_t T, real_t z0, real_t v
     cfg.solver_final_check = config::FinalCheck::NaturalMap;
 
     PhysicsEngine engine(cfg);
-    engine.addStaticBody(PlaneShape(Vector3r(0, 0, 1), Vector3r(0, 1, 0), 5, 5), BodyState{});
-    const auto ball = engine.addRigidBody(SphereShape(kRadius), BodyState(Pose(Vector3r(0, 0, z0)), Vector3r(v0, 0, 0), Vector3r(0, omega0, 0)), RigidProps(kMass));
+    engine.addStaticBody(PlaneShape(Vector3r(0, 0, 1), Vector3r(0, 1, 0), 5, 5), BodyState());
+    const auto ball = engine.addRigidBody(SphereShape(kRadius), BodyState().position(Vector3r(0, 0, z0)).velocity(Vector3r(v0, 0, 0)).angularVelocity(Vector3r(0, omega0, 0)), RigidProps().mass(kMass));
     auto& reg = engine.ecs();
 
     Run run;

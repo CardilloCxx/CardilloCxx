@@ -15,13 +15,11 @@ public:
 
     const char* sceneName() const override { return "euler_disk"; }
 
-    void populate(physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         using namespace cardillo;
 
         // Ground plane
-        physics::CubeShape groundShape(Vector3r(1, 1, 0.1));
-        physics::BodyState groundState(physics::Pose(Vector3r(0,0,-0.1), Quaternion4r::Identity()));
-        engine.addStaticBody(groundShape, groundState);
+        engine.addStaticBody(CubeShape(Vector3r(1, 1, 0.1)), BodyState().position(Vector3r(0, 0, -0.1)));
 
         // Cylinder approximation
         const real_t radius = (real_t)0.05;      // 5 cm radius
@@ -32,10 +30,11 @@ public:
         const real_t tilt = (real_t) M_PI_2 + 0.4; // radians
         Quaternion4r q = Quaternion4r(Eigen::AngleAxis<real_t>(tilt, Vector3r::UnitX()));
 
-        physics::BodyState state(physics::Pose(Vector3r(0.0, 0.0, radius + (real_t)0.001), q));
-        state.setAngularVelocity(Vector3r((real_t)0.0, (real_t)0.0, (real_t)50.0), physics::Basis::Inertial);  // spin about the inertial z-axis
-        physics::RigidProps props(mass);
-        entt::entity e = engine.addRigidBody(physics::CylinderShape(radius, halfLength), state, props);
+        const BodyState state = BodyState()
+                                    .position(Vector3r(0.0, 0.0, radius + (real_t)0.001))
+                                    .orientation(q)
+                                    .angularVelocity(Vector3r((real_t)0.0, (real_t)0.0, (real_t)50.0), Basis::Inertial);  // spin about the inertial z-axis
+        entt::entity e = engine.addRigidBody(CylinderShape(radius, halfLength), state, RigidProps().mass(mass));
         engine.track(e, "euler_disk_cylinder");
     }
 };

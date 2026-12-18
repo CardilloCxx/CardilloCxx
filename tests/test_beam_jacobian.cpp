@@ -53,14 +53,14 @@ real_t jacobianDeviation(real_t spread, std::mt19937& rng, real_t& phi) {
     const TestPose b0{a0.r + qa * Vector3r(0.1, 0.01, -0.02), qb};
 
     RigidProps props;
-    props.mass = 1.0;
-    const auto A = engine.addRigidBody(CubeShape(Vector3r(0.05, 0.01, 0.01)), BodyState{Pose(a0.r, a0.q)}, props);
-    const auto B = engine.addRigidBody(CubeShape(Vector3r(0.05, 0.01, 0.01)), BodyState{Pose(b0.r, b0.q)}, props);
+    props.mass(1.0);
+    const auto A = engine.addRigidBody(CubeShape(Vector3r(0.05, 0.01, 0.01)), BodyState().position(a0.r).orientation(a0.q), props);
+    const auto B = engine.addRigidBody(CubeShape(Vector3r(0.05, 0.01, 0.01)), BodyState().position(b0.r).orientation(b0.q), props);
     setPose(reg, A, a0);
     setPose(reg, B, b0);
-    BeamSpringParams springs = BeamSpringParams::fromMaterial(2e11, 0.3);
-    const size_t idx = engine.addBeamConstraint(A, B, springs, BeamCrossSection::round(0.005));
-    auto& c = *engine.world().constraintPatterns()[idx];
+    BeamSprings springs = BeamSprings::fromMaterial(2e11, 0.3);
+    const JointId idx = engine.addBeamJoint(A, B, springs, BeamCrossSection::round(0.005));
+    auto& c = *engine.world().constraintPatterns()[idx.index];
 
     // Evaluate at a configuration away from the reference (as during a simulation).
     const TestPose a1 = drift(a0, randomVector(rng, 0.01), randomVector(rng, 0.2 * spread), 1.0);

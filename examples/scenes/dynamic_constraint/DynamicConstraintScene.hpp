@@ -21,33 +21,29 @@ class DynamicConstraintScene : public SceneBase {
 public:
     const char* sceneName() const override { return "dynamic_constraint"; }
 
-    void populate(physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         using namespace cardillo;
 
         const real_t mass = (real_t)0.2;
         const real_t radius = (real_t)0.03;
-        const real_t k = (real_t)500.0;
-        const real_t d = (real_t)0.5;
 
         m_a = engine.addPointMass(mass, Vector3r(0.0, 0.0, 1.0), Vector3r::Zero(), radius);
         m_b = engine.addPointMass(mass, Vector3r(0.0, 0.0, 0.7), Vector3r::Zero(), radius);
         m_c = engine.addPointMass(mass, Vector3r(0.0, 0.0, 0.4), Vector3r::Zero(), radius);
 
-        engine.addLinearDistanceConstraint(m_a, m_b, Vector3r::Zero(), Vector3r::Zero(), k, d);
-        m_springK = k;
-        m_springD = d;
+        engine.addDistance(m_a, m_b, m_spring);
     }
 
-    void updateScene(physics::PhysicsEngine& engine, real_t t) override {
+    void updateScene(PhysicsEngine& engine, real_t t) override {
         if (!m_added && t >= m_addAt) {
-            engine.addLinearDistanceConstraint(m_b, m_c, Vector3r::Zero(), Vector3r::Zero(), m_springK, m_springD);
+            engine.addDistance(m_b, m_c, m_spring);
             m_added = true;
         }
     }
 
 private:
     entt::entity m_a{entt::null}, m_b{entt::null}, m_c{entt::null};
-    real_t m_springK{0}, m_springD{0};
+    const DistanceParams m_spring = DistanceParams().stiffness((real_t)500.0).damping((real_t)0.5);
     real_t m_addAt{0.02};  // seconds
     bool m_added{false};
 };

@@ -50,7 +50,7 @@ class NetScene : public SceneBase {
    public:
     const char* sceneName() const override { return "net"; }
 
-    void populate(physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         const auto& cfg = engine.config();
 
         // ---- Rings: ROCCO 7/3/300, 7 windings of a 3 mm wire [2], 300 mm inner diameter, held by three clips [3]
@@ -72,9 +72,8 @@ class NetScene : public SceneBase {
         const real_t E = 2.0e11;  // high-tensile steel wire [3]; tensile strength 1770 N/mm² [5] (no plasticity here)
         const real_t nu = 0.3;
         const real_t steelDensity = 7850;
-        const auto section = physics::BeamCrossSection::round(bundleRadius);
-        const auto springs = physics::BeamSpringParams::fromMaterial(E, nu, axialFactor * areaRatio, areaRatio, inertiaRatio, inertiaRatio, inertiaRatio);
-        const auto ringProps = physics::RigidProps::withDensity(steelDensity * areaRatio);
+        const auto section = BeamCrossSection::round(bundleRadius);
+        const auto springs = BeamSprings::fromMaterial(E, nu).axialScale(axialFactor * areaRatio).shearScale(areaRatio).torsionScale(inertiaRatio).bendingScale(inertiaRatio, inertiaRatio);
 
         // ---- Net [1, 3]: rows of nx and nx - 1 rings alternate, every ring is linked with its four
         // diagonal neighbours (RingNetLattice).
@@ -89,12 +88,13 @@ class NetScene : public SceneBase {
         const real_t linkGap = polygonDistance(ring, Vector3r::Zero(), ring, lattice.linkOffset(), segments) - 2 * bundleRadius;
         if (linkGap <= 0) throw std::runtime_error("NetScene: linked rings intersect initially; increase scene.crossing_clearance or scene.ring_segments");
 
-        const auto colliderMode = cfg.sceneParam("primitive_colliders", 0) != 0 ? physics::BeamColliderMode::RigidBodyPrimitive : physics::BeamColliderMode::InterSegmentHull;
+        BeamDesc ringDesc = BeamDesc(section).springs(springs).segments(segments).props(RigidProps().density(steelDensity * areaRatio));
+        if (cfg.sceneParam("primitive_colliders", 0) == 0) ringDesc.hullCollider();
 
         const std::vector<RingNetLattice::Site> sites = lattice.sites();
         std::vector<entt::entity> roots;
         for (const RingNetLattice::Site& site : sites) {
-            roots.push_back(engine.createBeam(ring, section, springs, physics::BodyState(physics::Pose(site.centre, Quaternion4r::Identity())), ringProps, segments, colliderMode).first);
+            roots.push_back(engine.createBeam(ring, BeamDesc(ringDesc).state(BodyState().position(site.centre))).root);
         }
 
         // ---- Frame and shackles: each boundary ring hangs on the frame, corner rings on both sides, by an

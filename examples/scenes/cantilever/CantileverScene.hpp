@@ -15,7 +15,7 @@ public:
     CantileverScene() = default;
     ~CantileverScene() = default;
 
-    void populate(physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         using namespace cardillo;
         using namespace misc;
 
@@ -30,8 +30,8 @@ public:
         // const real_t rho = (real_t)0.4 / (M_PI * r * r * L);  // kg/m^3 (mass 0.4 kg)
         const real_t rho = (real_t)1350.0;  // kg/m^3 (typical plastic)
 
-        // Beam spring params from material (no extra damping by default).
-        auto springs = physics::BeamSpringParams::fromMaterial(E, nu);
+        // Beam springs from the material (no damping).
+        const BeamSprings springs = BeamSprings::fromMaterial(E, nu);
 
         // Build a straight beam along +X of length L, elevated above ground
         const Vector3r p0(0, 0, 0);
@@ -41,31 +41,29 @@ public:
         // Number of beam segments
         const size_t segments = 30;
 
-        // Default state: identity orientation; default density props
-        physics::BodyState stateDefaults;
-        physics::RigidProps props = physics::RigidProps::withDensity(rho);
+        const RigidProps props = RigidProps().density(rho);
 
-        // const auto section = physics::BeamCrossSection::triangle(d,d);
-        // const auto section = physics::BeamCrossSection::round(d);
-        // const auto section = physics::BeamCrossSection::rectangular(d * 2.0, d);
-        const auto section = physics::BeamCrossSection::procedural([d](real_t s) {
+        // const auto section = BeamCrossSection::triangle(d,d);
+        // const auto section = BeamCrossSection::round(d);
+        // const auto section = BeamCrossSection::rectangular(d * 2.0, d);
+        const auto section = BeamCrossSection::procedural([d](real_t s) {
             real_t factor = 1.0 + 0.5 * std::sin(3.0 * s * M_PI); 
             std::cout << "s: " << s << ", factor: " << factor << std::endl;
-            return physics::BeamCrossSection::rectangular((d * 2.0) * factor, d * factor);
+            return BeamCrossSection::rectangular((d * 2.0) * factor, d * factor);
         });
-        auto beam_ends = engine.createBeam(spline, section, springs, stateDefaults, props, segments, physics::BeamColliderMode::InterSegmentHull);
-        engine.makeStatic(beam_ends.first);
+        const BeamEnds beam_ends = engine.createBeam(spline, BeamDesc(section).springs(springs).segments(segments).props(props).hullCollider());
+        engine.makeStatic(beam_ends.root);
 
-        const auto roundsection = physics::BeamCrossSection::round(d * 0.5);
-        stateDefaults = physics::BodyState(physics::Pose(Vector3r(0.0, 0.0, -0.1 * L)));
-        auto beam_ends2 =engine.createBeam(spline, roundsection, springs, stateDefaults, props, segments, physics::BeamColliderMode::InterSegmentHull);
-        engine.makeStatic(beam_ends2.first);
+        const auto roundsection = BeamCrossSection::round(d * 0.5);
+        const BeamEnds beam_ends2 = engine.createBeam(
+            spline, BeamDesc(roundsection).springs(springs).segments(segments).state(BodyState().position(Vector3r(0.0, 0.0, -0.1 * L))).props(props).hullCollider());
+        engine.makeStatic(beam_ends2.root);
 
-        const Vector3r initalEndPos = engine.getPose(beam_ends.second).position();
+        const Vector3r initalEndPos = engine.getPose(beam_ends.tip).position();
 
         std::cout << "Initial end position: " << initalEndPos.transpose() << std::endl;
 
-//         engine.addTrajectory(beam_ends.second, [L, initialEndRot, initalEndPos](real_t t) {
+//         engine.addTrajectory(beam_ends.tip, [L, initialEndRot, initalEndPos](real_t t) {
 //             TrajectoryPose pose;
 //             
 //             const real_t duration_per_phase = 3.0; 
@@ -116,26 +114,27 @@ public:
 //             return pose;
 //         });
 
-        // engine.addTranslationalConstraint(beam_ends.second, entt::null, physics::JointFrame(beam_ends.second), );
+        // engine.addTranslational(beam_ends.tip, entt::null, JointFrame(beam_ends.tip));
 
 
         // Create a second beam
-        const auto section2 = physics::BeamCrossSection::rectangular(0.75* d, 0.1 * d);
-        stateDefaults = physics::BodyState(physics::Pose(Vector3r(0.0, 0.0, -0.1 * L), Quaternion4r(Eigen::AngleAxis<real_t>(M_PI_2 / 2.0, Vector3r::UnitZ()))),
-                                           Vector3r::Zero(), Vector3r(0, 0, 10.0));
+        const auto section2 = BeamCrossSection::rectangular(0.75* d, 0.1 * d);
+        const BodyState state2 = BodyState()
+                                     .position(Vector3r(0.0, 0.0, -0.1 * L))
+                                     .orientation(Quaternion4r(Eigen::AngleAxis<real_t>(M_PI_2 / 2.0, Vector3r::UnitZ())))
+                                     .angularVelocity(Vector3r(0, 0, 10.0));
         misc::LinearSpline spline2(Vector3r(L * 0.25, -L * 0.5, 0.2), Vector3r(L * 0.25, L * 0.5, 0.2));
-        auto springs2 = physics::BeamSpringParams::fromMaterial(E * 0.4, nu);
-        beam_ends = engine.createBeam(spline2, section2, springs2, stateDefaults, props, segments * 4, physics::BeamColliderMode::InterSegmentHull);
+        engine.createBeam(spline2, BeamDesc(section2).springs(BeamSprings::fromMaterial(E * 0.4, nu)).segments(segments * 4).state(state2).props(props).hullCollider());
 
         // spheres falling on the beam
-        // engine.addRigidBody(physics::SphereShape(0.01), physics::BodyState(physics::Pose(Vector3r(L * 0.5, 0.1, 0.06))), physics::RigidProps::withDensity(20000.0));
+        // engine.addRigidBody(SphereShape(0.01), BodyState().position(Vector3r(L * 0.5, 0.1, 0.06)), RigidProps().density(20000.0));
 
         // Cubes sitting on the beam lined up in axial direction
         // const real_t cubeSize = 0.02;
         // const size_t numCubes = 15;
         // for (size_t i = 0; i < numCubes; ++i) {
         //     const real_t x = L * 0.15 + (real_t)i * cubeSize * 1.5;
-        //     engine.addRigidBody(physics::CubeShape(Vector3r(cubeSize * 0.5, cubeSize * 0.5, cubeSize * 0.5)), physics::BodyState(physics::Pose(Vector3r(x, 0, cubeSize * 0.51 + r))), physics::RigidProps::withDensity(200.0));
+        //     engine.addRigidBody(CubeShape(Vector3r(cubeSize * 0.5, cubeSize * 0.5, cubeSize * 0.5)), BodyState().position(Vector3r(x, 0, cubeSize * 0.51 + r)), RigidProps().density(200.0));
         // }
 
         m_Kf = springs.Kf(L / segments, section);
@@ -144,25 +143,25 @@ public:
 
     }
 
-    void updateScene(physics::PhysicsEngine& /*engine*/, real_t t) override {
+    void updateScene(PhysicsEngine& /*engine*/, real_t t) override {
         real_t t1 = 3.0;
         if (t < t1 * 10.0) {
-            // engine.applyForce(m_beamRightEnd, Vector3r(-0.5 * std::max(t1, t), -0.5 * std::max(t1, t), 1.5 * std::max(t1, t)), physics::Basis::Inertial);
+            // engine.applyForce(m_beamRightEnd, Vector3r(-0.5 * std::max(t1, t), -0.5 * std::max(t1, t), 1.5 * std::max(t1, t)), Basis::Inertial);
             
             real_t time = std::min(t, t1);
             Vector3r force(time / t1, time / t1, 0.0);
             // Vector3r moment(0.0, -2 * M_PI * m_Kf(1) * m_L / m_segments / m_L * t / t1 / 2, 0.0);
             Vector3r torsion(5.0 * m_Kf(2) * m_L / m_segments / m_L * time / t1, 0.0, 0.0);
-            // engine.applyForce(m_beamRightEnd1, force * 1.0, physics::Basis::Inertial);
-            // engine.applyMoment(m_beamRightEnd1, torsion * 0.0, physics::Basis::Body);
+            // engine.applyForce(m_beamRightEnd1, force * 1.0, Basis::Inertial);
+            // engine.applyMoment(m_beamRightEnd1, torsion * 0.0, Basis::Body);
 
-            // engine.applyForce(m_beamRightEnd3, force, physics::Basis::Inertial);
-            // engine.applyMoment(m_beamRightEnd3, moment, physics::Basis::Body);
-            // engine.applyForce(m_beamRightEnd, Vector3r(0, -0.5 * std::max(t1, t), 0), physics::Basis::Inertial);
-            // engine.applyMoment(m_beamRightEnd, Vector3r(0, -1.0 * std::max(t1, t), 0), physics::Basis::Body);
-            // engine.applyMoment(m_beamRightEnd, Vector3r(-1.0 * std::max(t1, t), 0, 0), physics::Basis::Body);
-            // engine.applyMoment(m_beamRightEnd, Vector3r(0, -1.0 * std::max(t1, t), 0), physics::Basis::Body);
-            // engine.applyMoment(m_beamRightEnd, Vector3r(0, 0, -1.0 * std::max(t1, t)), physics::Basis::Body);
+            // engine.applyForce(m_beamRightEnd3, force, Basis::Inertial);
+            // engine.applyMoment(m_beamRightEnd3, moment, Basis::Body);
+            // engine.applyForce(m_beamRightEnd, Vector3r(0, -0.5 * std::max(t1, t), 0), Basis::Inertial);
+            // engine.applyMoment(m_beamRightEnd, Vector3r(0, -1.0 * std::max(t1, t), 0), Basis::Body);
+            // engine.applyMoment(m_beamRightEnd, Vector3r(-1.0 * std::max(t1, t), 0, 0), Basis::Body);
+            // engine.applyMoment(m_beamRightEnd, Vector3r(0, -1.0 * std::max(t1, t), 0), Basis::Body);
+            // engine.applyMoment(m_beamRightEnd, Vector3r(0, 0, -1.0 * std::max(t1, t)), Basis::Body);
         }
 
         // if (t > 0.1) 

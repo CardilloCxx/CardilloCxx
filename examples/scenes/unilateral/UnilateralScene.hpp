@@ -17,7 +17,7 @@ class UnilateralScene : public SceneBase {
 public:
     const char* sceneName() const override { return "unilateral"; }
 
-    void populate(physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         using namespace cardillo;
 
         const auto formatAForName = [](real_t aVal) {
@@ -61,12 +61,8 @@ public:
             const real_t supportRadius = supportRadius0;
             const real_t supportHalfLength = supportHalfLength0;
             const real_t H = supportZ0;
-            engine.addStaticBody(                physics::CapsuleShape(supportRadius, supportHalfLength),
-                physics::BodyState(physics::Pose(Vector3r(-a, (real_t)0.0, H) + offset, qSupport))
-            );
-            engine.addStaticBody(                physics::CapsuleShape(supportRadius, supportHalfLength),
-                physics::BodyState(physics::Pose(Vector3r(+a, (real_t)0.0, H) + offset, qSupport))
-            );
+            engine.addStaticBody(CapsuleShape(supportRadius, supportHalfLength), BodyState().position(Vector3r(-a, (real_t)0.0, H) + offset).orientation(qSupport));
+            engine.addStaticBody(CapsuleShape(supportRadius, supportHalfLength), BodyState().position(Vector3r(+a, (real_t)0.0, H) + offset).orientation(qSupport));
 
             // 2) Dynamic rocking rod: capsule-shaped, mass m.
             // Keep rod thickness constant across variants (do not scale with a).
@@ -80,12 +76,7 @@ public:
             const real_t z0 = z_contact + a * std::tan(phi);
             const Vector3r xcm0(x0, (real_t)0.0, z0);
 
-            physics::BodyState rodState(physics::Pose(xcm0 + offset, qRod), Vector3r::Zero(), Vector3r::Zero());
-
-            physics::RigidProps rodProps;
-            rodProps.mass = m;
-
-            auto rod = engine.addRigidBody(physics::CapsuleShape(rodRadius, rodHalfLength), rodState, rodProps);
+            auto rod = engine.addRigidBody(CapsuleShape(rodRadius, rodHalfLength), BodyState().position(xcm0 + offset).orientation(qRod), RigidProps().mass(m));
             const std::string aTag = formatAForName(a);
             engine.track(rod, "unilateral_rod_a" + aTag);
 

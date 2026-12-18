@@ -20,7 +20,7 @@ public:
     RodAssemblyScene() = default;
     ~RodAssemblyScene() override = default;
 
-    void populate(physics::PhysicsEngine& engine) override {
+    void populate(PhysicsEngine& engine) override {
         using namespace cardillo;
 
         // Mesh paths
@@ -29,26 +29,17 @@ public:
         const std::string upperPath = std::string(CARDILLO_SOURCE_DIR) + "/res/meshes/upperRod.obj";
 
         // Add frame as obstacle at origin
-        const Vector3r framePos = Vector3r::Zero();
-        const Quaternion4r frameOri = Quaternion4r::Identity();
-        const Vector3r frameScale = Vector3r::Ones();
-        {
-            physics::MeshShape shape{framePath, frameScale}; physics::BodyState st(physics::Pose(framePos, frameOri)); physics::RigidProps pr; m_frame = engine.addRigidBody(shape, st, pr);
-        }
+        m_frame = engine.addStaticBody(MeshShape(framePath), BodyState());
 
         // Add lower and upper rods as dynamic rigid bodies
         const real_t rodMass = (real_t)1.0;
-        {
-            physics::MeshShape shape{lowerPath, Vector3r::Ones()}; physics::BodyState st(physics::Pose(Vector3r::Zero(), Quaternion4r::Identity()), Vector3r(0.0,1.0,0.0)); physics::RigidProps pr; pr.mass = rodMass; m_lowerRod = engine.addRigidBody(shape, st, pr);
-        }
-        {
-            physics::MeshShape shape{upperPath, Vector3r::Ones()}; physics::BodyState st(physics::Pose(Vector3r::Zero(), Quaternion4r::Identity()), Vector3r(1.0,0.0,0.0)); physics::RigidProps pr; pr.mass = rodMass; m_upperRod = engine.addRigidBody(shape, st, pr);
-        }
+        m_lowerRod = engine.addRigidBody(MeshShape(lowerPath), BodyState().velocity(Vector3r(0.0, 1.0, 0.0)), RigidProps().mass(rodMass));
+        m_upperRod = engine.addRigidBody(MeshShape(upperPath), BodyState().velocity(Vector3r(1.0, 0.0, 0.0)), RigidProps().mass(rodMass));
     
     }
 
-    void updateScene(physics::PhysicsEngine& engine, real_t /*t*/) override {
-        engine.applyForce(m_upperRod, Vector3r(50.0, 0.0, 0), physics::Basis::Inertial);
+    void updateScene(PhysicsEngine& engine, real_t /*t*/) override {
+        engine.applyForce(m_upperRod, Vector3r(50.0, 0.0, 0), Basis::Inertial);
     }
 
 private: 

@@ -229,7 +229,7 @@ VectorXr TranslationRotationConstraint::getPositionError(const Vector3r& J1_g, c
 }
 
 // ===================== BeamConstraint =====================
-BeamConstraint::BeamConstraint(entt::registry& reg, entt::entity e1, entt::entity e2, const physics::BeamSpringParams& springs, const physics::BeamCrossSection& section)
+BeamConstraint::BeamConstraint(entt::registry& reg, entt::entity e1, entt::entity e2, const physics::BeamSprings& springs, const physics::BeamCrossSection& section)
     : ConstraintPattern(reg, e1, e2, 6), m_springs(springs), m_section(section) {
     const Attachments at = computeAttachments();
     const Quaternion4r q_mid(0.5 * (at.q_IB1.coeffs() + at.q_IB2.coeffs()));  // 0.5*(q_IB1 + q_IB2), not normalised

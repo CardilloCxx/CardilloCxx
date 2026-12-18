@@ -35,7 +35,7 @@ using namespace cardillo;
 // lines x = ±anchorX and y = ±anchorY in the plane z = 0.
 class NetFrame {
    public:
-    NetFrame(physics::PhysicsEngine& engine, real_t anchorX, real_t anchorY) {
+    NetFrame(PhysicsEngine& engine, real_t anchorX, real_t anchorY) {
         const real_t profile = 0.2;
         for (size_t i = 0; i < m_sides.size(); ++i) {
             const Vector3r& d = m_sides[i];
@@ -44,16 +44,16 @@ class NetFrame {
             const real_t halfSpan = (alongY ? anchorY : anchorX) + 2 * profile;
             const Vector3r halfExtents = alongY ? Vector3r(profile / 2, halfSpan, profile / 2) : Vector3r(halfSpan, profile / 2, profile / 2);
             m_positions[i] = d * (anchorLine + profile / 2) - Vector3r::UnitZ() * (profile / 2);
-            m_bodies[i] = engine.addRigidBody(physics::CubeShape(halfExtents), physics::BodyState(physics::Pose(m_positions[i])), physics::RigidProps(0, -1, true, false));
+            m_bodies[i] = engine.addStaticBody(CubeShape(halfExtents), BodyState().position(m_positions[i]), RigidProps().noCollider());
         }
     }
 
     // Elastic string from the point rLocal (body basis) of `body` to `anchor` on the frame side
     // facing the outward direction `d`; rest length = initial length.
-    void addString(physics::PhysicsEngine& engine, entt::entity body, const Vector3r& d, const Vector3r& anchor, real_t stiffness, real_t damping, const Vector3r& rLocal = Vector3r::Zero()) const {
+    void addString(PhysicsEngine& engine, entt::entity body, const Vector3r& d, const Vector3r& anchor, real_t stiffness, real_t damping, const Vector3r& rLocal = Vector3r::Zero()) const {
         const size_t i = (size_t)(std::find(m_sides.begin(), m_sides.end(), d) - m_sides.begin());
         if (i == m_sides.size()) throw std::runtime_error("NetFrame: shackle direction must be ±x or ±y");
-        engine.addLinearDistanceConstraint(m_bodies[i], body, anchor - m_positions[i], rLocal, stiffness, damping);
+        engine.addDistance(m_bodies[i], body, DistanceParams().at1(anchor - m_positions[i]).at2(rLocal).stiffness(stiffness).damping(damping));
     }
 
    private:
@@ -89,10 +89,10 @@ class ShackleModel {
 
     // Shackle around the bundle at `p` (bundle tangent `t`), hung by a string of rest length
     // stringLength - radius() to the frame anchor p + stringLength d; returns the shackle.
-    entt::entity add(physics::PhysicsEngine& engine, const NetFrame& frame, const Vector3r& p, const Vector3r& t, const Vector3r& d, real_t stringLength, real_t stiffness, real_t damping) const {
+    entt::entity add(PhysicsEngine& engine, const NetFrame& frame, const Vector3r& p, const Vector3r& t, const Vector3r& d, real_t stringLength, real_t stiffness, real_t damping) const {
         if (stringLength <= m_radius) throw std::runtime_error("ShackleModel: scene.string_length must exceed the shackle radius");
-        const entt::entity shackle = engine.addRigidBody(physics::MeshShape(m_mesh), physics::BodyState(physics::Pose(p, Quaternion4r::FromTwoVectors(Vector3r::UnitZ(), t))),
-                                                         physics::RigidProps::withDensity(steelDensity));
+        const entt::entity shackle =
+            engine.addRigidBody(MeshShape(m_mesh), BodyState().position(p).orientation(Quaternion4r::FromTwoVectors(Vector3r::UnitZ(), t)), RigidProps().density(steelDensity));
         // Attachment: the outermost point of the torus centreline, in the body basis (principal axes).
         const Vector3r B_r_CP = engine.getPose(shackle).inertialPointToBody(p + m_radius * d);
         frame.addString(engine, shackle, d, p + stringLength * d, stiffness, damping, B_r_CP);
@@ -182,7 +182,7 @@ inline MeshMoments meshMoments(const std::string& path) {
 }
 
 // Falling block above a net whose top lies at z = netTop, and optional debris; returns the block.
-inline entt::entity addRockfallBlock(physics::PhysicsEngine& engine, real_t netTop) {
+inline entt::entity addRockfallBlock(PhysicsEngine& engine, real_t netTop) {
     const auto& cfg = engine.config();
     const std::string meshDir = std::string(CARDILLO_SOURCE_DIR) + "/res/meshes/";
 
@@ -211,9 +211,7 @@ inline entt::entity addRockfallBlock(physics::PhysicsEngine& engine, real_t netT
     const real_t g = engine.gravity().norm();
     const Vector3r v0 = -Vector3r::UnitZ() * std::sqrt(2 * g * (dropHeight - startGap));
     const Vector3r blockPosition = Vector3r::UnitZ() * (netTop + startGap + blockRadius);
-    physics::RigidProps blockProps;
-    blockProps.mass = blockMass;
-    const entt::entity block = engine.addRigidBody(physics::MeshShape(rockMeshes[blockMesh], blockScale), physics::BodyState(physics::Pose(blockPosition, Quaternion4r::Identity()), v0), blockProps);
+    const entt::entity block = engine.addRigidBody(MeshShape(rockMeshes[blockMesh]).scale(blockScale), BodyState().position(blockPosition).velocity(v0), RigidProps().mass(blockMass));
     engine.track(block, "block");
 
     // Optional debris: smaller non-convex rocks of random size (bounding diameter) and orientation in
@@ -238,7 +236,7 @@ inline entt::entity addRockfallBlock(physics::PhysicsEngine& engine, real_t netT
         const real_t scale = size / (2 * rockMoments[mesh].boundingRadius(Vector3r::Ones()));
         const Quaternion4r q = Quaternion4r(normal(rng), normal(rng), normal(rng), normal(rng)).normalized();
         const entt::entity rock =
-            engine.addRigidBody(physics::MeshShape(rockMeshes[mesh], Vector3r::Constant(scale)), physics::BodyState(physics::Pose(position, q), v0), physics::RigidProps::withDensity(extraDensity));
+            engine.addRigidBody(MeshShape(rockMeshes[mesh]).scale(Vector3r::Constant(scale)), BodyState().position(position).orientation(q).velocity(v0), RigidProps().density(extraDensity));
         extraMass += engine.getMass(rock)(0, 0);
     }
 

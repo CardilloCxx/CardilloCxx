@@ -82,7 +82,7 @@ void PhysicsEngine::applyForceAt(entt::entity e, const Vector3r& I_force, const 
     m_world->applyMoment(e, B_moment);
 }
 
-void PhysicsEngine::disableCollisionBetween(entt::entity e1, entt::entity e2) {
+void PhysicsEngine::disableCollision(entt::entity e1, entt::entity e2) {
     if (!m_collision_mgr) return;
     const auto& reg = m_world->ecs();
     // The collision objects that move with `e`: its own collider and, for a node of a beam with hull colliders, the
@@ -105,28 +105,90 @@ void PhysicsEngine::disableCollisionBetween(entt::entity e1, entt::entity e2) {
     }
 }
 
-void PhysicsEngine::setConstraintScalarVelocity(size_t constraintIndex, real_t v) {
-    if (constraintIndex >= m_world->constraintPatterns().size()) {
-        std::cerr << "Warning: setConstraintScalarVelocity: constraintIndex " << constraintIndex << " out of bounds" << std::endl;
-        return;
-    }
-    m_world->constraintPatterns()[constraintIndex]->setScalarVelocity(v);
+entt::entity PhysicsEngine::addRigidBody(const RigidShape& shape, const BodyState& state, const RigidProps& props) {
+    if (!props.mass() && !props.density()) throw std::invalid_argument("addRigidBody: RigidProps needs a mass or a density (static bodies: addStaticBody)");
+    if (props.mass() ? !(*props.mass() > (real_t)0) : !(*props.density() > (real_t)0)) throw std::invalid_argument("addRigidBody: mass and density must be positive (static bodies: addStaticBody)");
+    return BodyFactory::addRigidBody(*m_world, shape, resolveBodyState(m_world->ecs(), state), props);
 }
 
-void PhysicsEngine::setConstraintLinearVelocity(size_t constraintIndex, const Vector3r& v) {
-    if (constraintIndex >= m_world->constraintPatterns().size()) {
-        std::cerr << "Warning: setConstraintLinearVelocity: constraintIndex " << constraintIndex << " out of bounds" << std::endl;
-        return;
-    }
-    m_world->constraintPatterns()[constraintIndex]->setLinearVelocity(v);
+entt::entity PhysicsEngine::addStaticBody(const RigidShape& shape, const BodyState& state, const RigidProps& props) {
+    if (props.mass() || props.density()) throw std::invalid_argument("addStaticBody: a static body has no mass or density (dynamic bodies: addRigidBody)");
+    return BodyFactory::addStaticBody(*m_world, shape, resolveBodyState(m_world->ecs(), state), props);
 }
 
-void PhysicsEngine::setConstraintAngularVelocity(size_t constraintIndex, const Vector3r& w) {
-    if (constraintIndex >= m_world->constraintPatterns().size()) {
-        std::cerr << "Warning: setConstraintAngularVelocity: constraintIndex " << constraintIndex << " out of bounds" << std::endl;
-        return;
-    }
-    m_world->constraintPatterns()[constraintIndex]->setAngularVelocity(w);
+std::vector<entt::entity> PhysicsEngine::addSoftBody(const SoftBodyDesc& desc) {
+    SoftBodyDesc resolved = desc;
+    resolved.state(resolveBodyState(m_world->ecs(), desc.state()));
+    return BodyFactory::addSoftBody(*m_world, resolved, m_collision_mgr.get());
 }
+
+namespace {
+/// Copy of @p desc with its state resolved; throws if springs or segments are missing.
+BeamDesc resolvedBeamDesc(const entt::registry& reg, const BeamDesc& desc) {
+    if (!desc.springs()) throw std::invalid_argument("createBeam: BeamDesc needs springs()");
+    if (!desc.segments() || *desc.segments() == 0) throw std::invalid_argument("createBeam: BeamDesc needs a positive segments()");
+    BeamDesc resolved = desc;
+    resolved.state(resolveBodyState(reg, desc.state()));
+    return resolved;
+}
+}  // namespace
+
+BeamEnds PhysicsEngine::createBeam(const misc::SplinePattern& spline, const BeamDesc& desc) {
+    return BodyFactory::createBeam(*m_world, spline, resolvedBeamDesc(m_world->ecs(), desc), m_collision_mgr.get());
+}
+
+BeamEnds PhysicsEngine::createBeams(const std::vector<const misc::SplinePattern*>& splines, const BeamDesc& desc) {
+    return BodyFactory::createBeams(*m_world, splines, resolvedBeamDesc(m_world->ecs(), desc), m_collision_mgr.get());
+}
+
+JointId PhysicsEngine::addDistance(entt::entity e1, entt::entity e2, const DistanceParams& params) {
+    checkJointOptions(e1, e2, params);
+    return finishJoint(ConstraintFactory::addDistance(*m_world, e1, e2, params), e1, e2, params);
+}
+
+JointId PhysicsEngine::addFixed(entt::entity e1, entt::entity e2, const FixedParams& params) {
+    checkJointOptions(e1, e2, params);
+    return finishJoint(ConstraintFactory::addFixed(*m_world, e1, e2), e1, e2, params);
+}
+
+JointId PhysicsEngine::addJoint(entt::entity e1, entt::entity e2, const JointFrame& frame, const JointParams& params) {
+    checkJointOptions(e1, e2, params);
+    const size_t index = ConstraintFactory::addJoint(*m_world, e1, e2, frame, params.translationStiffness(), params.translationDamping(), params.rotationStiffness(), params.rotationDamping());
+    return finishJoint(index, e1, e2, params);
+}
+
+JointId PhysicsEngine::addTranslational(entt::entity e1, entt::entity e2, const JointFrame& frame, const TranslationalParams& params) {
+    checkJointOptions(e1, e2, params);
+    const size_t index = ConstraintFactory::addJoint(*m_world, e1, e2, frame, params.stiffness(), params.damping(), Vector3r::Zero(), Vector3r::Zero());
+    return finishJoint(index, e1, e2, params);
+}
+
+JointId PhysicsEngine::addRotational(entt::entity e1, entt::entity e2, const JointFrame& frame, const RotationalParams& params) {
+    checkJointOptions(e1, e2, params);
+    const size_t index = ConstraintFactory::addJoint(*m_world, e1, e2, frame, Vector3r::Zero(), Vector3r::Zero(), params.stiffness(), params.damping());
+    return finishJoint(index, e1, e2, params);
+}
+
+JointId PhysicsEngine::addHinge(entt::entity e1, entt::entity e2, const JointFrame& frame, const HingeParams& params) {
+    checkJointOptions(e1, e2, params);
+    return finishJoint(ConstraintFactory::addHinge(*m_world, e1, e2, frame, params), e1, e2, params);
+}
+
+JointId PhysicsEngine::addBeamJoint(entt::entity e1, entt::entity e2, const BeamSprings& springs, const BeamCrossSection& section) {
+    return JointId{ConstraintFactory::addBeamJoint(*m_world, e1, e2, springs, section)};
+}
+
+ConstraintPattern& PhysicsEngine::jointPattern(JointId joint, const char* caller) {
+    auto& patterns = m_world->constraintPatterns();
+    if (joint.index >= patterns.size()) throw std::out_of_range(std::string(caller) + ": joint " + std::to_string(joint.index) + " does not exist");
+    return *patterns[joint.index];
+}
+
+void PhysicsEngine::setJointScalarVelocity(JointId joint, real_t v) { jointPattern(joint, "setJointScalarVelocity").setScalarVelocity(v); }
+
+void PhysicsEngine::setJointLinearVelocity(JointId joint, const Vector3r& v) { jointPattern(joint, "setJointLinearVelocity").setLinearVelocity(v); }
+
+void PhysicsEngine::setJointAngularVelocity(JointId joint, const Vector3r& w) { jointPattern(joint, "setJointAngularVelocity").setAngularVelocity(w); }
+
 }  // namespace physics
 }  // namespace cardillo

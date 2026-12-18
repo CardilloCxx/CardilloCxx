@@ -88,7 +88,7 @@ as a static body with a prescribed surface velocity (in the body basis):
 .. code-block:: cpp
 
    auto belt = engine.addStaticBody(physics::CubeShape(Vector3r(2.0, 0.4, 0.05)),
-                                    physics::BodyState(physics::Pose(Vector3r(0, 0, -0.05))));
+                                    physics::BodyState().position(Vector3r(0, 0, -0.05)));
    engine.setSurfaceVelocity(belt, Vector3r(-2.2, 0, 0));
 
 The surface velocity only enters the contact laws: it is added to the relative
