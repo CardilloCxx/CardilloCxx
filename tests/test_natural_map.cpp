@@ -1,8 +1,8 @@
 // Natural map of the contact law: the common measure of the final check (solver/natural_map.hpp),
 // zero exactly at solutions of Coulomb's and of the convexified law, its values for known
 // violations and invariances; the stopping test of the projection solvers with their own step
-// (misc::naturalMapError2); projected Jacobi, projected Gauss-Seidel and the condensed solver
-// stopping on it, checked by the final check.
+// (misc::naturalMapError2); projected Jacobi, projected Gauss-Seidel, the condensed and the Schur
+// Gauss-Seidel solver stopping on it, checked by the final check.
 
 #include <cmath>
 #include <filesystem>
@@ -180,11 +180,12 @@ void testProjectedJacobiNaturalMap(bool blockPreconditioner, real_t alpha, bool 
     }
 }
 
-// The ball of testProjectedJacobiNaturalMap() with projected Gauss-Seidel and the condensed solver:
+// The ball of testProjectedJacobiNaturalMap() with projected Gauss-Seidel, the condensed and the Schur GS solver:
 // they stop on the natural map of each block update (with the solver's step, or G_ii times the
 // increment after a Newton local solve), at the state of that update.
 void testBlockSolverNaturalMap(config::SolverType solver, bool nesterov, const std::string& sweepMode, const std::string& localSolve) {
-    const std::string tag = std::string(solver == config::SolverType::ProjectedGaussSeidel ? "PGS" : "condensed " + sweepMode + " " + localSolve) + (nesterov ? ", Nesterov" : ", standard loop");
+    const std::string name = solver == config::SolverType::ProjectedGaussSeidel ? "PGS" : (solver == config::SolverType::SchurGaussSeidel ? "Schur GS " : "condensed ") + sweepMode + " " + localSolve;
+    const std::string tag = name + (nesterov ? ", Nesterov" : ", standard loop");
     config::Config cfg = ballConfig();
     cfg.solver = solver;
     cfg.solver_criterion = config::TerminationCriterion::NaturalMap;
@@ -213,7 +214,7 @@ void testBlockSolverNaturalMap(config::SolverType solver, bool nesterov, const s
 // condensed solver without true_schur iterate the constraint rows, so the natural-map stop must
 // cover them (their residual W^T u + b, scaled with W^T u + b), or it would stop after one sweep.
 void testBilateralRowsNaturalMap(config::SolverType solver) {
-    const std::string tag = solver == config::SolverType::ProjectedGaussSeidel ? "PGS double pendulum" : "condensed double pendulum";
+    const std::string tag = std::string(solver == config::SolverType::ProjectedGaussSeidel ? "PGS" : solver == config::SolverType::SchurGaussSeidel ? "Schur GS" : "condensed") + " double pendulum";
     config::Config cfg = ballConfig();
     cfg.solver = solver;
     cfg.condensed_true_schur = false;
@@ -279,7 +280,7 @@ void testConfigParsing() {
     std::filesystem::remove(path, error);
     check(cfg.solver_criterion == config::TerminationCriterion::NaturalMap, "solver.criterion, case-insensitive value");
     check(cfg.solver_final_check == config::FinalCheck::NaturalMap, "solver.final_check, case-insensitive value");
-    check(config::Config{}.solver_criterion == config::TerminationCriterion::VelocityRms, "velocity_rms remains the default criterion");
+    check(config::Config{}.solver_criterion == config::TerminationCriterion::NaturalMap, "natural_map is the default criterion");
     check(config::Config{}.solver_final_check == config::FinalCheck::None, "final check disabled by default");
 }
 
@@ -297,11 +298,14 @@ int main() {
     for (bool nesterov : {true, false}) {
         testBlockSolverNaturalMap(config::SolverType::ProjectedGaussSeidel, nesterov, "gauss_seidel", "projection");
         testBlockSolverNaturalMap(config::SolverType::Condensed, nesterov, "gauss_seidel", "projection");
+        testBlockSolverNaturalMap(config::SolverType::SchurGaussSeidel, nesterov, "gauss_seidel", "projection");
     }
     testBlockSolverNaturalMap(config::SolverType::Condensed, true, "colored", "projection");
     testBlockSolverNaturalMap(config::SolverType::Condensed, true, "gauss_seidel", "newton");
+    testBlockSolverNaturalMap(config::SolverType::SchurGaussSeidel, true, "gauss_seidel", "newton");
     testBilateralRowsNaturalMap(config::SolverType::ProjectedGaussSeidel);
     testBilateralRowsNaturalMap(config::SolverType::Condensed);
+    testBilateralRowsNaturalMap(config::SolverType::SchurGaussSeidel);
     testFinalCheckOptions();
     testConfigParsing();
     if (failures == 0) std::cout << "test_natural_map: all checks passed\n";

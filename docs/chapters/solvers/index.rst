@@ -51,7 +51,7 @@ Select a solver via ``solver.type`` in the config file (see :cpp:struct:`Config 
    * - Config value
      - Backend
      - Notes
-   * - ``projected_jacobi`` (default)
+   * - ``projected_jacobi``
      - :doc:`projected_jacobi` (:cpp:class:`ProjectedJacobiSolver <cardillo::solver::ProjectedJacobiSolver>`)
      - Production solver: direct factorization of the bilateral saddle-point
        system, projected iteration on the contacts. Most reliable.
@@ -69,6 +69,13 @@ Select a solver via ``solver.type`` in the config file (see :cpp:struct:`Config 
      - :doc:`naive_schur` (:cpp:class:`NaiveSchurSolver <cardillo::solver::NaiveSchurSolver>`)
      - Reference solver: dense Schur complement onto the contacts, all
        bilateral rows eliminated exactly. Small scenes only.
+   * - ``schur_gauss_seidel`` (default)
+     - :doc:`schur_gauss_seidel` (:cpp:class:`SchurGaussSeidelSolver <cardillo::solver::SchurGaussSeidelSolver>`)
+     - All bilateral rows eliminated once per step by a sparse :math:`LDL^\top`
+       of the KKT matrix, projected Gauss-Seidel on the contacts of the
+       exact condensed problem without a linear solve per sweep. Meant to
+       replace ``condensed.true_schur``. Stops on the natural map only; no
+       implicit gyroscopy (scenes that need it select ``projected_jacobi``).
    * - ``qoco / clarabel / conicxx / scs``
      - :doc:`interior_point` (:cpp:class:`QocoSolver <cardillo::solver::QocoSolver>`, :cpp:class:`ClarabelSolver <cardillo::solver::ClarabelSolver>`, :cpp:class:`ConicxxSolver <cardillo::solver::ConicxxSolver>`, :cpp:class:`ScsSolver <cardillo::solver::ScsSolver>`)
      - Conic backends for the convexified contact law. Optional: each must be
@@ -112,10 +119,10 @@ spurious percussion on a separating contact the velocity
 natural map is used in two places.
 
 **Stopping test** (``solver.criterion = natural_map``; projected Jacobi,
-projected Gauss-Seidel, condensed). A projection step of the solver,
+projected Gauss-Seidel, condensed, Schur Gauss-Seidel). A projection step of the solver,
 :math:`\lambda_b^+ = -\mathrm{proj}_C(\rho_b\xi_b - \lambda_b)` with its own
-step :math:`\rho_b` (PJ: :math:`\alpha R_b`, PGS and condensed:
-:math:`\sigma\alpha P_b`), already evaluates the natural map at its input in
+step :math:`\rho_b` (PJ: :math:`\alpha R_b`, PGS, condensed and Schur
+Gauss-Seidel: :math:`\sigma\alpha P_b`), already evaluates the natural map at its input in
 the Alart–Curnier form, which has the same zeros:
 :math:`r_b = (\lambda_b - \lambda_b^+)/\rho_b` (both tangential rows need the
 same step). The test costs a few operations per contact inside the projection
@@ -141,8 +148,9 @@ them the increment divided by the step is the row residual
 :math:`r_i = W_i^\top u + b_i + c_i\lambda_i`, scaled with the row velocity
 :math:`|W_i^\top u + b_i|` in place of :math:`|\xi_{b,N}|` (for a perfect
 constraint, :math:`c_i = 0`, this is the residual itself, so the absolute
-tolerance dominates). Naive Schur and the conic backends stop on their own
-criterion and warn if ``natural_map`` is selected.
+tolerance dominates). ``natural_map`` is the default criterion; naive Schur
+and the conic backends stop on their own criterion (``solver.final_check =
+natural_map`` measures them).
 
 **Final check** (``solver.final_check = natural_map``, every solver). After every
 step, the time integrator evaluates the natural map of the stored percussions
@@ -176,4 +184,5 @@ Comparing solvers:
    projected_gauss_seidel
    condensed
    naive_schur
+   schur_gauss_seidel
    interior_point

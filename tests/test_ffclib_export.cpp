@@ -9,8 +9,12 @@
 //  3. ffclib's cone program of the file equals the engine's ConeProgramAssembler, except for the frozen
 //     De Saxce shift on the normal rows that the engine adds and ffclib's convexified law leaves out.
 //  4. Determinism, and the exporter's step selection, file names, titles and manifest.
-// Scenes: a sliding ball, a box stack with restitution (with and without friction), and two spheres on the
-// ground tied by a perfect distance constraint and a compliant spring-damper.
+//  5. The Schur Gauss-Seidel solver's factor (assembly::SchurAssembler, misc::LdltFactor) against ffclib's
+//     SchurComplement of the captured problem: the same K, the same ported orderings, hence the same height of the
+//     elimination tree and nnz L, and the same contact blocks G_c.
+// Scenes: a sliding ball, a box stack with restitution (with and without friction), two spheres on the
+// ground tied by a perfect distance constraint and a compliant spring-damper, and (5.) a damped rod hanging from a
+// perfect joint that swings onto a sphere.
 
 #include <algorithm>
 #include <cmath>
@@ -24,13 +28,16 @@
 
 #include <ffclib/error.hpp>
 #include <ffclib/io.hpp>
+#include <ffclib/schur.hpp>
 #include <ffclib/solver/conic/cone_program.hpp>
 
 #include <cardillo/config/config.hpp>
 #include <cardillo/io/ffclib/ffclib_capture.hpp>
 #include <cardillo/io/ffclib/ffclib_exporter.hpp>
+#include <cardillo/misc/spline.hpp>
 #include <cardillo/physics/api/physics_engine.hpp>
 #include <cardillo/physics/assembly/dynamics_assembler.hpp>
+#include <cardillo/physics/assembly/schur_assembler.hpp>
 #include <cardillo/physics/ecs_types.hpp>
 #include <cardillo/physics/integration/integration_base.hpp>
 #include <cardillo/physics/solver/natural_map.hpp>
@@ -100,8 +107,8 @@ void boxScene(physics::PhysicsEngine& e) {
     e.addStaticBody(physics::PlaneShape(Vector3r(0, 0, 1), Vector3r(0, 1, 0), 5, 5), physics::BodyState{});
     const real_t a = 0.1;
     e.addRigidBody(physics::CubeShape(Vector3r(a, a, a)), physics::BodyState(physics::Pose(Vector3r(0, 0, a - 1e-5)), Vector3r(0.2, 0, 0)), physics::RigidProps(2));
-    const auto top =
-        e.addRigidBody(physics::CubeShape(Vector3r(0.6 * a, 0.6 * a, 0.6 * a)), physics::BodyState(physics::Pose(Vector3r(0.01, 0.02, 2 * a + 0.6 * a - 2e-5)), Vector3r(0, 0, -0.05)), physics::RigidProps(0.5));
+    const auto top = e.addRigidBody(physics::CubeShape(Vector3r(0.6 * a, 0.6 * a, 0.6 * a)), physics::BodyState(physics::Pose(Vector3r(0.01, 0.02, 2 * a + 0.6 * a - 2e-5)), Vector3r(0, 0, -0.05)),
+                                    physics::RigidProps(0.5));
     e.ecs().emplace_or_replace<C_Restitution>(top, C_Restitution{0.3, 0});
 }
 
@@ -400,8 +407,7 @@ void testExporter() {
     char name[64];
     std::snprintf(name, sizeof name, "boxes_%06d.hdf5", kept.empty() ? 0 : kept.front());
     const ffclib::Record rec = ffclib::read((dir / name).string());
-    check(rec.info.title == "test step " + std::to_string(kept.empty() ? 0 : kept.front()) && rec.info.description.find("h = 0.001 s") != std::string::npos && rec.solution &&
-              rec.guesses.size() == 1,
+    check(rec.info.title == "test step " + std::to_string(kept.empty() ? 0 : kept.front()) && rec.info.description.find("h = 0.001 s") != std::string::npos && rec.solution && rec.guesses.size() == 1,
           "title, description, solution and guess of an exported step");
     std::cout << "exporter: kept steps";
     for (int k : kept) std::cout << ' ' << k << " (" << log.iterations[(size_t)k] << " it)";
@@ -410,11 +416,88 @@ void testExporter() {
 
 }  // namespace
 
+// Damped rod (20 elements) hanging from a perfect joint, swinging onto a static sphere (as test_condensed_true_schur).
+void rodScene(physics::PhysicsEngine& e) {
+    const auto support = e.addStaticBody(physics::SphereShape(0.01), physics::BodyState(physics::Pose(Vector3r::Zero())));
+    misc::LinearSpline line(Vector3r::Zero(), Vector3r(0.5, 0, 0));
+    auto springs = physics::BeamSpringParams::fromMaterial(1e7, 0.3);
+    springs.setDampingFromFactor(0.01);
+    const auto ends = e.createBeam(line, physics::BeamCrossSection::round(0.005), springs, physics::BodyState{}, physics::RigidProps::withDensity(1000.0), 20);
+    e.addRigidConstraint(ends.first, support);
+    e.disableCollisionBetween(ends.first, support);
+    const real_t angle = 25.0 * M_PI / 180.0;
+    e.addStaticBody(physics::SphereShape(0.05), physics::BodyState(physics::Pose(Vector3r(0.4 * std::cos(angle), 0, -0.4 * std::sin(angle)))));
+}
+
+// 5. SchurAssembler's factor and blocks against ffclib's SchurComplement of the captured problem.
+struct SchurCompare : integration::StepObserver {
+    int target_step{0};
+    int step{-1};
+    std::string tag;
+    int contacts{-1};
+
+    void beforeSolve(const physics::DynamicsAssembler&) override { ++step; }
+    void afterSolve(physics::DynamicsAssembler& dyn, const VectorXr& u, real_t dt, real_t theta, const solver::SolverBase&, const std::optional<solver::StepResidual>&, real_t) override {
+        if (step != target_step) return;
+        const ffclib::Record rec = fx::capture(dyn, u, fx::warmStart(dyn), dt, theta);
+        const ffclib::Problem& pb = rec.problem;
+        contacts = pb.nc();
+        std::vector<const collision::Contact*> order;
+        for (const auto& c : dyn.contacts())
+            if (c.impulse_base_index >= 0) order.push_back(&c);
+        std::sort(order.begin(), order.end(), [](const auto* a, const auto* b) { return a->impulse_base_index < b->impulse_base_index; });
+        const CsrMatrix& W = dyn.W().asSparseRowMajor();
+        struct Ordering {
+            const char* name;
+            config::SchurOrdering ours;
+            ffclib::Ordering theirs;
+        };
+        const Ordering orderings[] = {{"amd", config::SchurOrdering::Amd, ffclib::Ordering::AMD}, {"nested_dissection", config::SchurOrdering::NestedDissection, ffclib::Ordering::NestedDissection}};
+        for (const auto& [name, oursOrdering, ordering] : orderings) {
+            const std::string t = tag + ", " + name;
+            config::Config cfg;
+            cfg.schur_ordering = oursOrdering;
+            physics::assembly::SchurAssembler ours(dyn, cfg);
+            ours.assemble(dt, theta);
+            ffclib::SchurComplement theirs(pb, ordering);
+            check(ours.factor().height() == theirs.factor().height(), t + ": height " + std::to_string(ours.factor().height()) + " as ffclib's " + std::to_string(theirs.factor().height()));
+            check(ours.factor().nonZerosL() == theirs.factorNonZeros(), t + ": nnz L " + std::to_string(ours.factor().nonZerosL()) + " as ffclib's " + std::to_string(theirs.factorNonZeros()));
+            real_t worst = 0;
+            for (int c = 0; c < (int)order.size(); ++c) {
+                const int dim = order[(size_t)c]->impulse_size;
+                const Matrix33r G = ours.factor().forward(W, order[(size_t)c]->impulse_base_index, dim);
+                const Eigen::Matrix3d Gf = theirs.delassusBlock(c);
+                const real_t scale = Gf.topLeftCorner(dim, dim).norm();
+                worst = std::max(worst, (G.topLeftCorner(dim, dim) - Gf.topLeftCorner(dim, dim)).norm() / (scale > 0 ? scale : 1.0));
+            }
+            check(worst < 1e-12, t + ": G_c as ffclib's delassusBlock(), relative difference " + std::to_string(worst));
+            std::cout << "schur blocks " << t << ": n " << ours.factor().size() << ", nnz L " << ours.factor().nonZerosL() << ", height " << ours.factor().height() << ", " << contacts
+                      << " contacts, largest relative difference of G_c " << worst << std::endl;
+        }
+    }
+};
+
+void testSchurBlocks(const std::string& tag, const Scene& scene, int targetStep) {
+    SchurCompare cmp;
+    cmp.target_step = targetStep;
+    cmp.tag = tag;
+    physics::PhysicsEngine engine(baseConfig(config::SolverType::ProjectedJacobi));
+    scene(engine);
+    engine.setStepObserver(&cmp);
+    for (int k = 0; k <= targetStep; ++k) engine.step();
+    engine.setStepObserver(nullptr);
+    check(cmp.contacts > 0, tag + ": schur blocks compared on a step with contacts");
+}
+
 int main() {
     testScene("ball", ballScene, 5);
     testScene("boxes", boxScene, 0);
     testScene("boxes_frictionless", boxScene, 0, false);
     testScene("joints", jointScene, 25);
+    testSchurBlocks("ball", ballScene, 5);
+    testSchurBlocks("boxes", boxScene, 0);
+    testSchurBlocks("joints", jointScene, 25);
+    testSchurBlocks("rod", rodScene, 160);
     testDeterminism();
     testExporter();
     if (failures > 0) {

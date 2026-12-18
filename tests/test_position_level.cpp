@@ -69,6 +69,7 @@ Run simulateImpl(config::SolverType solver, real_t theta, real_t stiffness) {
     cfg.pj_max_iterations = 100000;
     cfg.condensed_true_schur = true;  // pure DAE: exact bilateral solve
     cfg.solver_final_check = config::FinalCheck::NaturalMap;
+    if (solver == config::SolverType::SchurGaussSeidel) cfg.solver_criterion = config::TerminationCriterion::NaturalMap;  // its only criterion
     const bool spring = std::isfinite(stiffness);
     cfg.sim_gravity = spring ? Vector3r::Zero() : Vector3r(0, 0, -9.81);
 
@@ -105,7 +106,8 @@ Run simulateImpl(config::SolverType solver, real_t theta, real_t stiffness) {
 int main() {
     using config::SolverType;
     std::vector<std::pair<SolverType, std::string>> solvers = {
-        {SolverType::ProjectedJacobi, "projected_jacobi"}, {SolverType::Condensed, "condensed"}, {SolverType::ProjectedGaussSeidel, "pgs"}, {SolverType::NaiveSchur, "naive_schur"}};
+        {SolverType::ProjectedJacobi, "projected_jacobi"}, {SolverType::Condensed, "condensed"}, {SolverType::ProjectedGaussSeidel, "pgs"}, {SolverType::NaiveSchur, "naive_schur"},
+        {SolverType::SchurGaussSeidel, "schur_gauss_seidel"}};
 #ifdef CARDILLO_HAVE_QOCO
     solvers.emplace_back(SolverType::Qoco, "qoco");
 #endif

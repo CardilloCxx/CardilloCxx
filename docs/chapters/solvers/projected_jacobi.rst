@@ -115,9 +115,9 @@ How it solves
    - **frictional**: :math:`\|\Lambda_{T}\| \leq \mu\,\Lambda_{N}`
 
 **Convergence**
-   Checked every 10 iterations on the relative velocity residual
-   (``velocity_rms``), or in every sweep on the natural map of the contact law
-   (``solver.criterion = natural_map``), see *Convergence check* below. Controlled by
+   Checked in every sweep on the natural map of the contact law
+   (``solver.criterion = natural_map``, the default), or every 10 iterations on the
+   relative velocity residual (``velocity_rms``, deprecated), see *Convergence check* below. Controlled by
    ``solver.tol_abs``, ``solver.tol_rel``, and ``solver.max_iterations``.
 
 Optional Nesterov acceleration
@@ -157,13 +157,13 @@ We use a mixed absolute/relative residual:
             {\varepsilon_\mathrm{abs}\,\mathbf{1} + \varepsilon_\mathrm{rel}\,\max(|u^{(k+1)}|,|u^{(k)}|)}
      \right\rVert_2 \leq 1
 
-This ``velocity_rms`` criterion is the default. It measures an increment, not
+This ``velocity_rms`` criterion is deprecated and will be removed. It measures an increment, not
 an error: averaged over all degrees of freedom, a single contact far from
 convergence barely changes it, and with a small step ``solver.alpha`` the
 increment is much smaller than the remaining error. Its tolerance therefore
 does not bound the accuracy of the contacts.
 
-With ``solver.criterion = natural_map``, PJ stops on the natural map of the contact
+With ``solver.criterion = natural_map``, the default, PJ stops on the natural map of the contact
 law with its own step :math:`\alpha R` (see :doc:`index`, section *Accuracy
 measure*). The increment of the projection divided by the step,
 
@@ -194,7 +194,7 @@ Config keys
    * - ``solver.tol_abs``, ``solver.tol_rel``
      - Tolerances of the selected criterion (``natural_map``: m/s)
    * - ``solver.criterion``
-     - ``velocity_rms`` (default) or ``natural_map``: stop on the velocity increment or on the natural map of the contact law
+     - ``natural_map`` (default) or ``velocity_rms`` (deprecated): stop on the natural map of the contact law or on the velocity increment
    * - ``solver.final_check``
      - ``none`` (default) or ``natural_map``: natural map of the result after every step (all solvers)
    * - ``solver.alpha``

@@ -62,6 +62,11 @@ class TimingManager {
         NaiveSchurSetup,
         NaiveSchur,
         NaiveSchurSweep,
+        SchurFactor,
+        SchurBlocks,
+        SchurSolve,
+        SchurSweep,
+        SchurFinish,
         Total,
         Other
     };
@@ -337,6 +342,16 @@ class TimingManager {
                 return "Naive Schur Solve";
             case TimerId::NaiveSchurSweep:
                 return "Naive Schur Sweep";
+            case TimerId::SchurFactor:
+                return "Schur GS Factor (assemble, analyze, factorize, free solve)";
+            case TimerId::SchurBlocks:
+                return "Schur GS Blocks (forward substitutions, step lengths)";
+            case TimerId::SchurSolve:
+                return "Schur GS Solve (iteration)";
+            case TimerId::SchurSweep:
+                return "Schur GS Sweep";
+            case TimerId::SchurFinish:
+                return "Schur GS Finish (balance)";
             case TimerId::Total:
                 return "Total (all)";
             case TimerId::Other:

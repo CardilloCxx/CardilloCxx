@@ -10,6 +10,7 @@ solver backends. Topic notes with more detail live in `.claude/docs/`:
 - `.claude/docs/collision.md` – Coal fork, contact patches, beam hulls, mesh frames, surface velocity
 - `.claude/docs/known-issues.md` – open problems that are known and need not be re-investigated
 - `.claude/docs/ffclib-export.md` – ffclib export of one-step problems (fclib + compliance), conventions, findings
+- `.claude/docs/schur-gauss-seidel.md` – Schur Gauss-Seidel solver: design decisions, tests, coloring plan, benchmarks
 
 ## Commands
 
@@ -77,7 +78,7 @@ spring/damper rows from all `ConstraintPattern`s, and the Moreau-θ terms `sprin
 `damperBias()`, `springComplianceScale()`, `damperComplianceScale()`. Every solver must use these
 instead of its own copies. `Wg`/`Wγ` and PJ's saddle-point matrix S keep their sparsity pattern between
 steps (`misc::FixedPatternMatrix`): only the values are written, until an entry becomes nonzero for the
-first time or bodies, constraints or used rows change, so S's symbolic analysis is reused. Each solver has a matching assembler (`pj_`, `condensed_`, `pgs_assembler`
+first time or bodies, constraints or used rows change, so S's symbolic analysis is reused. Each solver has a matching assembler (`pj_`, `condensed_`, `pgs_`, `schur_assembler`
 in `src/cardillo/physics/assembly`; the conic backends keep theirs in `solver/conic/`, Clarabel, SCS and
 MOSEK share `ConeProgramAssembler`).
 
@@ -85,13 +86,18 @@ MOSEK share `ConeProgramAssembler`).
 factorization of the bilateral saddle-point system, projected iteration on contacts) and
 **condensed** (block-sparse Schur complement; `condensed.true_schur=true` eliminates the bilateral
 subsystem exactly, needed for stiff rods; sweep modes `gauss_seidel`, `colored`). Test and validate
-mainly with these two. PGS and naive Schur are small reference solvers; QOCO, Clarabel, ConicXX,
+mainly with these two. **Schur Gauss-Seidel** (`schur_gauss_seidel`) is meant to replace `condensed.true_schur`:
+the bilateral rows eliminated once per step by an LDLᵀ of the KKT matrix (`misc::LdltFactor`, nested-dissection
+order, perfect rows moved behind their velocities), per-contact blocks Y_c = L⁻¹P[W_cᵀ;0] along the elimination
+tree, projected Gauss-Seidel without a linear solve per sweep; natural-map stop only, no implicit gyroscopy.
+It is the **default** `solver.type` (`Config::solver`); scenes with `moreau.implicit_gyroscopy=true` must select `pj`.
+PGS and naive Schur are small reference solvers; QOCO, Clarabel, ConicXX,
 SCS and MOSEK are optional convexified/test backends. Accuracy is measured with the natural map of the
-contact law (velocity units): PJ, PGS and condensed stop on it with their own step inside the projection loops
-(`solver.criterion = natural_map`, `misc::naturalMapError2`); `solver.final_check = natural_map` evaluates it
+contact law (velocity units): PJ, PGS, condensed and Schur GS stop on it with their own step inside the projection loops
+(`solver.criterion = natural_map`, the default; `velocity_rms` is deprecated; `misc::naturalMapError2`); `solver.final_check = natural_map` evaluates it
 after every step for any solver with a common step (`solver/natural_map.hpp`, De Saxcé form, the conic
 backends against their convexified law) and reports raw residuals. Solvers read and store contact
-percussions with `DynamicsAssembler::contactPercussions()`/`setContactPercussions()`. PJ, PGS and condensed
+percussions with `DynamicsAssembler::contactPercussions()`/`setContactPercussions()`. PJ, PGS, condensed and Schur GS
 share one Nesterov loop, `solver::nesterovIterate()` (`solver/nesterov.hpp`).
 
 **Constraints** (`src/cardillo/physics/constraints`): `getConstraint()` returns a `ConstraintResult`
@@ -118,9 +124,11 @@ registered with `cardillo_add_scene_example(...)` in `examples/CMakeLists.txt`; 
 `test_beam_rest_configuration`, `test_position_level` (all solvers), `test_torsional_oscillator`
 (closed-form solution, convergence order), `test_condensed_true_schur` (condensed vs. PJ),
 `test_convexified_friction` (convexified Coulomb law of the conic solvers vs. closed form),
-`test_natural_map` (natural map of the contact law, PJ/PGS/condensed stopping on it, final check),
-`test_fixed_pattern_matrix` (pattern rules of `misc::FixedPatternMatrix`), `test_ffclib_export` (ffclib export:
-round trip, errors vs the final check, cone programs; only with `CARDILLO_WITH_FFCLIB`).
+`test_natural_map` (natural map of the contact law, PJ/PGS/condensed/Schur GS stopping on it, final check),
+`test_fixed_pattern_matrix` (pattern rules of `misc::FixedPatternMatrix`), `test_ldlt_factor` (LDLᵀ, moved order,
+elimination tree and reach vs dense), `test_schur_gauss_seidel` (NaiveSchur and condensed oracles, PJ trajectory,
+invalid configs, blocked contacts), `test_ffclib_export` (ffclib export: round trip, errors vs the final check,
+cone programs, Schur factor vs ffclib's; only with `CARDILLO_WITH_FFCLIB`).
 
 ## Design decisions (do not undo without discussion)
 
