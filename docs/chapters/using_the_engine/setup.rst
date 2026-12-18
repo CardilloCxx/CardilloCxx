@@ -238,10 +238,11 @@ Solver selection and parameters
      - Meaning
    * - ``solver``
      - ``solver.type``
-     - ``ProjectedJacobi``
-     - Which contact solver to use (``pj``, ``condensed``, ``pgs``, ``naive_schur``,
-       ``qoco`` (alias ``ip``), ``clarabel``, ``conicxx``, ``scs``). The conic
-       backends must be enabled with their CMake option
+     - ``SchurGaussSeidel``
+     - Which contact solver to use (``schur_gauss_seidel``, ``pj``, ``condensed``, ``pgs``, ``naive_schur``,
+       ``qoco`` (alias ``ip``), ``clarabel``, ``conicxx``, ``scs``). The default ``schur_gauss_seidel`` (nested-dissection
+       order, ``schur.ordering``) does not support ``moreau.implicit_gyroscopy``; scenes that need it select ``pj``.
+       The conic backends must be enabled with their CMake option
        (``CARDILLO_WITH_<NAME>``); selecting one that was not built throws.
    * - ``integrator``
      - ``integrator``, alias: ``solver.name``
@@ -253,8 +254,8 @@ Solver selection and parameters
      - Hard iteration cap for Projected Jacobi (minimum 1). Clamped to ≥ 1.
    * - ``solver_criterion``
      - ``solver.criterion``
-     - ``velocity_rms``
-     - Stopping measure: ``velocity_rms`` (increment of the velocities) or ``natural_map`` (natural map of the contact law, see the solver overview). ``natural_map`` is supported by projected Jacobi, projected Gauss-Seidel and condensed; the other solvers warn and stop on their own criterion.
+     - ``natural_map``
+     - Stopping measure: ``natural_map`` (natural map of the contact law, see the solver overview) or ``velocity_rms`` (increment of the velocities; deprecated, will be removed). ``natural_map`` is used by projected Jacobi, projected Gauss-Seidel, condensed and Schur Gauss-Seidel (which throws on ``velocity_rms``); naive Schur and the conic backends stop on their own criterion.
    * - ``solver_final_check``
      - ``solver.final_check``
      - ``none``
@@ -292,6 +293,30 @@ Solver selection and parameters
      - ``true``
      - Reuse contact impulses from the previous step as the initial guess.
        Accepts ``true/1/yes/on``. Almost always beneficial.
+
+Schur Gauss-Seidel solver
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Keys of ``solver.type = schur_gauss_seidel`` (:doc:`../solvers/schur_gauss_seidel`); it shares the ``pj.*`` keys above
+and ``condensed.local_solve``, ``condensed.newton_*`` with the condensed solver. Its step length per contact is always
+:math:`1/\lambda_\mathrm{max}(G_c)` (``condensed.projection_rho_strategy`` does not apply).
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 35 18 27
+
+   * - Variable name
+     - cfg.txt key(s)
+     - Default
+     - Meaning
+   * - ``schur_ordering``
+     - ``schur.ordering``
+     - ``nested_dissection``
+     - Elimination order of the KKT matrix: ``nested_dissection`` (low elimination tree, short paths per contact) or ``amd``.
+   * - ``schur_sweep_mode``
+     - ``schur.sweep_mode``
+     - ``gauss_seidel``
+     - Sequential Gauss-Seidel sweep. ``colored``, ``colored_relaxed`` and ``jacobi`` are reserved for the parallel variants and rejected.
 
 Integrator (Moreau) settings
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -437,7 +462,7 @@ comments. Inline comments after ``#`` are supported:
    solver.nesterov       = true      # accepts true/1/yes/on
    solver.warmstart      = on
 
-   solver.type        = projected_jacobi   # see table above for all aliases
+   solver.type        = schur_gauss_seidel # the default; see table above for all aliases
    integrator         = moreau             # selects the time integrator (alias: solver.name)
 
    moreau.theta       = 0.6

@@ -17,9 +17,15 @@ enum class IntegratorType { Moreau };
 // with free bodies, kinematic drivers and prescribed rates all at t_{n+theta} = t_n + (1 - theta) h.
 // No initial multipliers, no drift, no stabilization parameter; perfect constraints require
 // theta > 1/2.
-enum class SolverType { ProjectedJacobi, ProjectedGaussSeidel, Condensed, NaiveSchur, Qoco, Clarabel, Conicxx, Scs, Mosek };
+enum class SolverType { ProjectedJacobi, ProjectedGaussSeidel, Condensed, NaiveSchur, SchurGaussSeidel, Qoco, Clarabel, Conicxx, Scs, Mosek };
+// VelocityRms is deprecated and will be removed; NaturalMap is the default.
 enum class TerminationCriterion { VelocityRms, NaturalMap };
 enum class FinalCheck { None, NaturalMap };
+// Elimination order of the KKT matrix of the Schur Gauss-Seidel solver.
+enum class SchurOrdering { NestedDissection, Amd };
+// Sweep of the Schur Gauss-Seidel solver: GaussSeidel (sequential); Colored, ColoredRelaxed and Jacobi are reserved for
+// the parallel variants and rejected by the solver.
+enum class SchurSweepMode { GaussSeidel, Colored, ColoredRelaxed, Jacobi };
 
 struct Config {
     // Simulation settings
@@ -83,9 +89,9 @@ struct Config {
     int solver_verbosity{0};
 
     // Solver selection
-    SolverType solver{SolverType::ProjectedJacobi};
+    SolverType solver{SolverType::SchurGaussSeidel};  // solver.type
     int pj_max_iterations{200000};                     // pj.max_iterations
-    TerminationCriterion solver_criterion{TerminationCriterion::VelocityRms};  // solver.criterion
+    TerminationCriterion solver_criterion{TerminationCriterion::NaturalMap};   // solver.criterion
     FinalCheck solver_final_check{FinalCheck::None};                            // solver.final_check
     real_t pj_tol_abs{(real_t)1e-5};                   // pj.tol_abs
     real_t pj_tol_rel{(real_t)1e-5};                   // pj.tol_rel
@@ -134,6 +140,12 @@ struct Config {
     // condensed.true_schur: eliminate the bilateral (spring+damper) rows exactly in every sweep with
     // a block-sparse LDLT (CondensedAssembler::buildBilateralFactorization()) instead of sweeping them.
     bool condensed_true_schur{false};                    // condensed.true_schur
+
+    // Schur Gauss-Seidel solver (solver.type = schur_gauss_seidel): the bilateral rows eliminated once per step by an
+    // L D L^T of the KKT matrix, projected Gauss-Seidel on the contacts with the step 1 / lambda_max(G_c) per
+    // contact. Shares the pj.* iteration keys and condensed.local_solve / condensed.newton_* with the condensed solver.
+    SchurOrdering schur_ordering{SchurOrdering::NestedDissection};  // schur.ordering: nested_dissection | amd
+    SchurSweepMode schur_sweep_mode{SchurSweepMode::GaussSeidel};    // schur.sweep_mode: gauss_seidel | colored | colored_relaxed | jacobi
 
 
     // Interior-point solver settings shared across QOCO, Clarabel and ConicXX

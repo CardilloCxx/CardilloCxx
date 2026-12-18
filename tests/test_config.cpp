@@ -58,8 +58,8 @@ int main() {
     check(cfg.condensed_sweep_mode == "colored", "choices are case-insensitive");
     check(cfg.output_interval_steps == 0, "output.interval_steps = 0 disables VTK output");
     check(cfg.solver_verbosity == 2 && config::Config{}.solver_verbosity == 0, "solver.verbosity, default 0");
-    const auto pjKeys = parse("pj.criterion = natural_map\npj.final_check = natural_map\n");
-    check(pjKeys.solver_criterion == config::TerminationCriterion::VelocityRms && pjKeys.solver_final_check == config::FinalCheck::None,
+    const auto pjKeys = parse("pj.criterion = velocity_rms\npj.final_check = natural_map\n");
+    check(pjKeys.solver_criterion == config::TerminationCriterion::NaturalMap && pjKeys.solver_final_check == config::FinalCheck::None,
           "criterion and final check apply to every solver: no pj. keys");
     check(cfg.sceneParam("height", 1) == (real_t)0.25 && cfg.sceneParam("missing", 1) == 1, "scene parameters");
 

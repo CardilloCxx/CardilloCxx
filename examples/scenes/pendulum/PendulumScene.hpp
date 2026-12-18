@@ -57,21 +57,21 @@ public:
 
         // hinge origin <> capsule1
         // sys.addRigidConstraint(floor, capsule1, Vector3r::Zero());
-        Vector3r k_axis1 = Vector3r::Constant(std::numeric_limits<real_t>::max());
+        Vector3r k_axis1 = Vector3r::Constant(std::numeric_limits<real_t>::infinity());
         k_axis1(2) = 1e-1; // small stiffness on y-axis
         Vector3r d_axis1 = Vector3r::Zero(); // no damping
         engine.addTranslationRotationConstraint(
             floor,
             capsule1,
             physics::JointFrame(Vector3r::Zero()),
-            Vector3r::Constant(std::numeric_limits<real_t>::max()),
+            Vector3r::Constant(std::numeric_limits<real_t>::infinity()),
             Vector3r::Zero(),
             k_axis1,
             d_axis1);
 
         // hinge capsule1 <> capsule2
         // sys.addRigidConstraint(capsule1, capsule2, Vector3r(2 * l1,0,0));
-        Vector3r k_axis2 = Vector3r::Constant(std::numeric_limits<real_t>::max());
+        Vector3r k_axis2 = Vector3r::Constant(std::numeric_limits<real_t>::infinity());
         k_axis2(2) = 1e2; // moderate stiffness on y-axis
         Vector3r d_axis2 = Vector3r::Zero();
         // d_axis2(2) = 1e-3; // small stiffness on y-axis
@@ -79,7 +79,7 @@ public:
             capsule1,
             capsule2,
             physics::JointFrame(Vector3r(2 * l1, 0, 0)),
-            Vector3r::Constant(std::numeric_limits<real_t>::max()),
+            Vector3r::Constant(std::numeric_limits<real_t>::infinity()),
             Vector3r::Zero(),
             k_axis2,
             d_axis2);

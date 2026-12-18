@@ -164,7 +164,7 @@ const std::unordered_map<std::string, Setter>& setters() {
             c.integrator = IntegratorType::Moreau;
         });
         add({"solver.type"}, [](Config& c, const std::string& v) {
-            const std::string s = parseChoice(v, {"projected_jacobi", "pj", "condensed", "projected_gauss_seidel", "pgs", "naive_schur", "qoco", "clarabel", "conicxx", "scs", "mosek"});
+            const std::string s = parseChoice(v, {"projected_jacobi", "pj", "condensed", "projected_gauss_seidel", "pgs", "naive_schur", "schur_gauss_seidel", "qoco", "clarabel", "conicxx", "scs", "mosek"});
             if (s == "projected_jacobi" || s == "pj")
                 c.solver = SolverType::ProjectedJacobi;
             else if (s == "condensed")
@@ -173,6 +173,8 @@ const std::unordered_map<std::string, Setter>& setters() {
                 c.solver = SolverType::ProjectedGaussSeidel;
             else if (s == "naive_schur")
                 c.solver = SolverType::NaiveSchur;
+            else if (s == "schur_gauss_seidel")
+                c.solver = SolverType::SchurGaussSeidel;
             else if (s == "qoco")
                 c.solver = SolverType::Qoco;
             else if (s == "clarabel")
@@ -194,6 +196,18 @@ const std::unordered_map<std::string, Setter>& setters() {
         add({"condensed.newton_rho_strategy"}, choice(&Config::condensed_newton_rho_strategy, {"split", "full"}));
         add({"condensed.projection_rho_strategy"}, choice(&Config::condensed_projection_rho_strategy, {"diagonal", "split", "full"}));
         add({"condensed.true_schur"}, boolean(&Config::condensed_true_schur));
+
+        // Schur Gauss-Seidel solver
+        add({"schur.ordering"}, [](Config& c, const std::string& v) {
+            c.schur_ordering = parseChoice(v, {"nested_dissection", "amd"}) == "amd" ? SchurOrdering::Amd : SchurOrdering::NestedDissection;
+        });
+        add({"schur.sweep_mode"}, [](Config& c, const std::string& v) {
+            const std::string mode = parseChoice(v, {"gauss_seidel", "colored", "colored_relaxed", "jacobi"});
+            c.schur_sweep_mode = mode == "colored"           ? SchurSweepMode::Colored
+                                 : mode == "colored_relaxed" ? SchurSweepMode::ColoredRelaxed
+                                 : mode == "jacobi"          ? SchurSweepMode::Jacobi
+                                                             : SchurSweepMode::GaussSeidel;
+        });
 
         // Interior-point backends (QOCO, Clarabel, ConicXX)
         add({"solver.kkt_static_reg", "ip.kkt_static_reg", "qoco.kkt_static_reg", "clarabel.static_regularization_constant"}, realMin(&Config::ip_kkt_static_reg, 0));

@@ -17,6 +17,7 @@
 #include "../solver/naive_schur_solver.hpp"
 #include "../solver/projected_gauss_seidel.hpp"
 #include "../solver/projected_jacobi.hpp"
+#include "../solver/schur_gauss_seidel.hpp"
 #ifdef CARDILLO_HAVE_FFCLIB
 #include "../../io/ffclib/ffclib_exporter.hpp"
 #endif
@@ -55,6 +56,9 @@ PhysicsPipeline::PhysicsPipeline(World& world, config::Config& cfg, collision::C
             m_solver = std::make_unique<ProjectedJacobiSolver>(*m_dyn, m_cfg);
             break;
         case config::SolverType::Condensed:
+            std::cerr << "Warning: solver.type = condensed is superseded by solver.type = schur_gauss_seidel (the default), which eliminates "
+                         "the bilateral rows exactly once per step and needs no linear solve per sweep."
+                      << std::endl;
             m_solver = std::make_unique<CondensedSolver>(*m_dyn, m_cfg);
             break;
         case config::SolverType::ProjectedGaussSeidel:
@@ -62,6 +66,9 @@ PhysicsPipeline::PhysicsPipeline(World& world, config::Config& cfg, collision::C
             break;
         case config::SolverType::NaiveSchur:
             m_solver = std::make_unique<NaiveSchurSolver>(*m_dyn, m_cfg);
+            break;
+        case config::SolverType::SchurGaussSeidel:
+            m_solver = std::make_unique<SchurGaussSeidelSolver>(*m_dyn, m_cfg);
             break;
         case config::SolverType::Clarabel:
 #ifdef CARDILLO_HAVE_CLARABEL
@@ -99,8 +106,6 @@ PhysicsPipeline::PhysicsPipeline(World& world, config::Config& cfg, collision::C
             throw std::runtime_error("solver.type = mosek, but CardilloCxx was built without it (configure with -DCARDILLO_WITH_MOSEK=ON)");
 #endif
     }
-    if (cfg.solver_criterion == config::TerminationCriterion::NaturalMap && !m_solver->stopsOnNaturalMap())
-        std::cerr << "Warning: solver.criterion = natural_map is ignored by " << m_solver->name() << ", which stops on its own criterion." << std::endl;
 
     // Choose integrator based on config
     using namespace integration;
